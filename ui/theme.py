@@ -94,6 +94,9 @@ STYLE = '''
     QDoubleSpinBox::down-arrow { image:url(@ARROW_DOWN@); width:8px; height:5px; }
 
     #toolbar { background:#e2e2e2; border-bottom:1px solid #c4c4c4; }
+    #levelBar { background:#ececec; border-bottom:1px solid #c4c4c4; }
+    #levelBar QLabel, #levelBar QCheckBox { background:transparent; }
+    QLabel#levelTime { font-family:"Menlo","Monaco"; color:#333; min-width:70px; }
     #toolbar QLabel, #toolbar QFrame { background:transparent; }
     QLabel#groupLabel { color:#6a6a6a; font-size:11px; }
 

@@ -91,3 +91,49 @@ class Envelope:
 
     def reset(self) -> None:
         self._points = [(0.0, 0.0), (self.duration, 0.0)]
+
+    def set_level_from(self, time: float, gain_db: float, fade: float,
+                       change_at: float | None = None) -> int:
+        """time から先の音量を gain_db にする。変わり目だけ fade 秒かけて切り替える。
+
+        変える範囲は、time の音量と同じ高さが続く所まで（次の変わり目の手前、なければ終わり）。
+        change_at を渡すと、切り替えをその時刻で終える（静かな所へ寄せるとき）。
+        返り値は切り替え後の点の番号。
+        """
+        pts = list(self._points)
+        gain_db = float(np.clip(gain_db, GAIN_MIN_DB, GAIN_MAX_DB))
+        end = float(np.clip(time if change_at is None else change_at, 0.0, self.duration))
+        start = end - max(fade, 0.0)
+        old = self.gain_db_at(end)
+        before = self.gain_db_at(start) if start > 0.0 else None
+
+        # 同じ高さが続く範囲の終わりを探す
+        tol = 0.05
+        times = [t for t, _ in pts]
+        i = int(np.searchsorted(times, end + MIN_POINT_GAP, side='left'))
+        while i < len(pts) - 1 and abs(pts[i][1] - old) < tol:
+            i += 1
+        if i == len(pts) - 1 and abs(pts[i][1] - old) < tol:
+            hold_end, hold_point = None, (self.duration, gain_db)  # 終わりまで変える
+        else:
+            nxt = pts[i][0]
+            hold_end = nxt
+            hold_point = (nxt - fade, gain_db) if nxt - fade > end + MIN_POINT_GAP else None
+
+        # 切り替えの区間と、変える範囲の中にある点は置き直す
+        limit = self.duration if hold_end is None else hold_end
+        lo = start if before is not None else 0.0
+        new = [(t, g) for t, g in pts if t < lo - 1e-9 or
+               (hold_end is not None and t >= limit - 1e-9)]
+        if before is not None and start > MIN_POINT_GAP:
+            new.append((start, before))
+        new.append((end, gain_db))
+        if hold_point is not None:
+            new.append(hold_point)
+        if end <= MIN_POINT_GAP:
+            new = [(t, g) for t, g in new if t > MIN_POINT_GAP or (t, g) == (end, gain_db)]
+            new = [(0.0, gain_db) if (t, g) == (end, gain_db) else (t, g) for t, g in new]
+        new.sort(key=lambda p: p[0])
+        self.set_points(new)
+        target = 0.0 if end <= MIN_POINT_GAP else end
+        return min(range(len(self._points)), key=lambda k: abs(self._points[k][0] - target))

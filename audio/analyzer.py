@@ -41,3 +41,26 @@ def compute_levels(
 def _to_db(values: np.ndarray) -> np.ndarray:
     floor = 10.0 ** (MIN_DB / 20.0)
     return (20.0 * np.log10(np.maximum(values, floor))).astype(np.float32)
+
+
+def quiet_change_time(times: np.ndarray, rms_db: np.ndarray, t: float, fade: float,
+                      search: float = 1.0, margin_db: float = 3.0) -> float:
+    """音量の切り替えを終える時刻を、t より前の search 秒以内で最も静かな所に寄せる。
+
+    fade 秒の切り替えが入る区間の平均の音量が最も小さい所を選ぶ。
+    t のままと比べて margin_db 以上静かにならなければ t を返す。
+    """
+    if times is None or len(times) < 2:
+        return t
+    lo = int(np.searchsorted(times, t - search, side='left'))
+    hi = int(np.searchsorted(times, t, side='right'))
+    hop = float(times[1] - times[0])
+    k = max(1, int(round(fade / hop)))
+    seg = rms_db[lo:hi]
+    if len(seg) < k + 1:
+        return t
+    means = np.convolve(seg, np.ones(k) / k, mode='valid')  # means[j] は seg[j:j+k]
+    best = int(np.argmin(means))
+    if means[-1] - means[best] < margin_db:
+        return t
+    return float(min(times[lo + best + k - 1] + hop / 2, t))

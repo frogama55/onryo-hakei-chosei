@@ -14,10 +14,10 @@ DB_MAX = 0.0
 CTRL_POINT_RADIUS = 7
 RULER_HEIGHT = 18
 HIT_RADIUS = 10
-MIN_VIEW_SEC = 2.0
+MIN_VIEW_SEC = 0.25  # 波形の解析は 50ms ごとなので、これ以上拡大しても細かくならない
 GAIN_SNAP_DB = 0.5
 GAIN_TICKS = [24, 12, 6, 0, -6, -12, -24, -40, -60]
-TIME_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+TIME_STEPS = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
 
 MODE_DRAG = 'drag'   # 波形そのものをつまんで上下に動かす
 MODE_LINE = 'line'   # 音量の線に点を打って動かす
@@ -29,6 +29,17 @@ def format_time(sec: float) -> str:
     m, s = divmod(int(sec), 60)
     h, m = divmod(m, 60)
     return f'{h}:{m:02d}:{s:02d}' if h else f'{m}:{s:02d}'
+
+
+def format_ruler(sec: float, step: float) -> str:
+    """目盛りの時刻。間隔が1秒より細かいときは小数も出す。"""
+    digits = 2 if step < 0.1 else 1 if step < 1 else 0
+    if not digits:
+        return format_time(round(sec))
+    m, s = divmod(sec + 1e-9, 60)
+    h, m = divmod(int(m), 60)
+    body = f'{s:0{3 + digits}.{digits}f}'
+    return f'{h}:{m:02d}:{body}' if h else f'{m}:{body}'
 
 
 def snap_gain(gain: float) -> float:
@@ -105,6 +116,9 @@ class WaveformWidget(QWidget):
             span = self._view_end - self._view_start
             self.set_view(time_sec - span * 0.05, span)
         self.update()
+
+    def playhead(self) -> float:
+        return self._playhead
 
     def set_thresholds(self, upper: float, lower: float) -> None:
         self._upper_threshold = upper
@@ -306,7 +320,7 @@ class WaveformWidget(QWidget):
             p.setPen(QColor(WAVE['ruler_line']))
             p.drawLine(QPointF(x, top), QPointF(x, top + 5))
             p.setPen(QColor(WAVE['time_label']))
-            p.drawText(QRectF(x + 3, top + 2, 70, 13), Qt.AlignmentFlag.AlignLeft, format_time(t))
+            p.drawText(QRectF(x + 3, top + 2, 80, 13), Qt.AlignmentFlag.AlignLeft, format_ruler(t, step))
             t += step
 
     def _draw_threshold_zones(self, p: QPainter, W: int, H: int):
@@ -436,7 +450,7 @@ class WaveformWidget(QWidget):
             if is_hover or is_drag:
                 p.setPen(QColor(WAVE['point_text']))
                 p.drawText(QRectF(min(x + 12, W - 110), max(y - 22, 2), 110, 14),
-                           Qt.AlignmentFlag.AlignLeft, f'{gain:+.1f} dB  {format_time(t)}')
+                           Qt.AlignmentFlag.AlignLeft, f'{gain:+.1f} dB  {format_ruler(t, 0.01)}')
 
     def _draw_playhead(self, p: QPainter, W: int, H: int):
         x = self._time_to_x(self._playhead)
@@ -531,7 +545,7 @@ class WaveformWidget(QWidget):
 
     def _describe(self, action: str, idx: int) -> str:
         t, gain = self._envelope.get_points()[idx]
-        return f'{action} {gain:+.1f} dB（{format_time(round(t))}）'
+        return f'{action} {gain:+.1f} dB（{format_ruler(t, 0.01)}）'
 
     def _drag_waveform(self, pos: QPointF) -> None:
         """ドラッグ編集: つまんだ所の波形がマウスに付いてくるようにゲインを変える。"""
@@ -600,5 +614,5 @@ class WaveformWidget(QWidget):
             t = self._envelope.get_points()[idx][0]
             self._envelope.remove_point(idx)
             self._hover_idx = -1
-            self.envelope_committed.emit(f'点を削除（{format_time(round(t))}）')
+            self.envelope_committed.emit(f'点を削除（{format_ruler(t, 0.01)}）')
             self.refresh_envelope()

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QPushButton, QButtonGroup, QLabel, QDoubleSpinBox,
+    QPushButton, QButtonGroup, QLabel, QDoubleSpinBox, QCheckBox,
     QFileDialog, QFrame, QMessageBox,
     QStatusBar, QProgressBar, QScrollBar, QListWidget, QListWidgetItem,
 )
@@ -15,13 +15,14 @@ from PyQt6.QtCore import Qt, QEvent, QTimer, pyqtSlot
 from PyQt6.QtGui import QAction, QColor, QKeySequence, QShortcut
 
 from app_info import APP_NAME, COPYRIGHT_HOLDER, FFMPEG_NOTICE, SOURCE_URL, VERSION
-from audio.envelope import Envelope
+from audio.analyzer import quiet_change_time
+from audio.envelope import GAIN_MAX_DB, GAIN_MIN_DB, Envelope
 from audio.loader import SUPPORTED_AUDIO, SUPPORTED_VIDEO
 from audio.player import Player, PlayerError
 from utils import edit_store
 from utils.exporter import AUDIO_OUTPUTS
 from utils.history import EditHistory
-from ui.waveform_widget import MODE_DRAG, MODE_LINE, WaveformWidget
+from ui.waveform_widget import MODE_DRAG, MODE_LINE, WaveformWidget, format_ruler
 from ui.theme import build_style
 from ui.transport import TransportBar
 from ui.workers import ExportWorker, LoadedFile, LoadWorker
@@ -111,6 +112,7 @@ class MainWindow(QMainWindow):
         # Toolbar
         toolbar = self._build_toolbar()
         root.addWidget(toolbar)
+        root.addWidget(self._build_level_bar())
 
         # 左にトラックの欄、右に波形
         main = QHBoxLayout()
@@ -328,6 +330,91 @@ class MainWindow(QMainWindow):
         self._toolbar = bar
         return bar
 
+    def _build_level_bar(self) -> QWidget:
+        """再生位置から先の音量を数値で変える欄。"""
+        bar = QWidget()
+        bar.setObjectName('levelBar')
+        bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        bar.setFixedHeight(38)
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(10, 3, 10, 3)
+        layout.setSpacing(8)
+
+        title = QLabel('再生位置から')
+        title.setObjectName('groupLabel')
+        self._level_time = QLabel('0:00.00')
+        self._level_time.setObjectName('levelTime')
+
+        self._level_spin = QDoubleSpinBox()
+        self._level_spin.setRange(GAIN_MIN_DB, GAIN_MAX_DB)
+        self._level_spin.setDecimals(1)
+        self._level_spin.setSingleStep(1.0)
+        self._level_spin.setSuffix(' dB')
+        self._level_spin.setFixedWidth(90)
+        self._level_spin.setKeyboardTracking(False)
+        self._level_spin.setToolTip('再生位置の音量の増減。数字を変えて「この音量にする」を押すと、'
+                                    '再生位置から次の変わり目までの音量が変わります')
+        self._level_spin.installEventFilter(self)
+
+        self._level_btn = QPushButton('この音量にする')
+        self._level_btn.setObjectName('primaryBtn')
+        self._level_btn.setToolTip('再生位置から次の変わり目まで（なければ最後まで）の音量を変えます')
+        self._level_btn.clicked.connect(self._apply_level)
+        self._level_spin.lineEdit().returnPressed.connect(self._apply_level)
+
+        fade_label = QLabel('フェード')
+        self._fade_spin = QDoubleSpinBox()
+        self._fade_spin.setRange(0.0, 3.0)
+        self._fade_spin.setDecimals(2)
+        self._fade_spin.setSingleStep(0.05)
+        self._fade_spin.setValue(0.2)
+        self._fade_spin.setSuffix(' 秒')
+        self._fade_spin.setFixedWidth(84)
+        self._fade_spin.setToolTip('音量を切り替えるのにかける時間。0 にすると瞬時に切り替えます')
+        self._fade_spin.installEventFilter(self)
+
+        self._quiet_check = QCheckBox('静かな所で切り替える')
+        self._quiet_check.setChecked(True)
+        self._quiet_check.setToolTip('再生位置より前の 1 秒以内で、いちばん音の小さい所で音量を切り替えます。'
+                                     '話の切れ目などで変わるので目立ちにくくなります')
+        for w in [self._level_btn, self._quiet_check]:
+            w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+        for w in [title, self._level_time, self._level_spin, self._level_btn,
+                  fade_label, self._fade_spin, self._quiet_check]:
+            layout.addWidget(w)
+        layout.addStretch()
+        self._level_bar = bar
+        bar.setEnabled(False)
+        return bar
+
+    def _sync_level(self) -> None:
+        """再生位置の時刻と音量を欄に出す。入力中の数字は上書きしない。"""
+        t = self._waveform.playhead()
+        self._level_time.setText(format_ruler(t, 0.01))
+        if self._envelope is not None and not self._level_spin.hasFocus():
+            self._level_spin.blockSignals(True)
+            self._level_spin.setValue(round(self._envelope.gain_db_at(t), 1))
+            self._level_spin.blockSignals(False)
+
+    @pyqtSlot()
+    def _apply_level(self) -> None:
+        if self._envelope is None:
+            return
+        self._level_spin.interpretText()
+        t = self._waveform.playhead()
+        gain = self._level_spin.value()
+        fade = self._fade_spin.value()
+        change_at = None
+        if self._quiet_check.isChecked() and fade > 0 and self._file is not None:
+            change_at = quiet_change_time(self._file.times, self._file.rms_db, t, fade)
+        self._envelope.set_level_from(t, gain, fade, change_at)
+        self._waveform.refresh_envelope()
+        where = format_ruler(t if change_at is None else change_at, 0.01)
+        self._on_envelope_committed(f'ここから音量を {gain:+.1f} dB（{where}）')
+        self._level_spin.clearFocus()
+        self._sync_level()
+
     def _build_side_panel(self) -> QWidget:
         """左のトラックの欄。ファイルの情報と保存の状態、編集の履歴、操作のヒント。"""
         panel = QWidget()
@@ -456,6 +543,7 @@ class MainWindow(QMainWindow):
         self._waveform.load_waveform(file.times, file.rms_db, file.peak_db,
                                      self._duration, self._envelope)
         self._waveform.set_thresholds(self._upper_spin.value(), self._lower_spin.value())
+        self._sync_level()
 
         self._transport.set_duration(self._duration)
         self._player.load(file.audio, file.sr, self._envelope)
@@ -659,6 +747,7 @@ class MainWindow(QMainWindow):
 
     def _set_busy(self, message: str) -> None:
         self._toolbar.setEnabled(False)
+        self._level_bar.setEnabled(False)
         self._waveform.setEnabled(False)
         self._progress.setRange(0, 0)
         self._progress.show()
@@ -669,6 +758,7 @@ class MainWindow(QMainWindow):
         self._worker.deleteLater()
         self._worker = None
         self._toolbar.setEnabled(True)
+        self._level_bar.setEnabled(self._envelope is not None)
         self._waveform.setEnabled(True)
         self._progress.hide()
 
@@ -683,6 +773,7 @@ class MainWindow(QMainWindow):
         if self._history.push(label, self._envelope.get_points()):
             self._update_history_actions()
         self._save_edits()
+        self._sync_level()
 
     def _go_to_history(self, index: int) -> None:
         points = self._history.go_to(index)
@@ -692,6 +783,7 @@ class MainWindow(QMainWindow):
         self._waveform.refresh_envelope()
         self._save_edits()
         self._update_history_actions()
+        self._sync_level()
 
     @pyqtSlot()
     def _undo(self):
@@ -797,11 +889,13 @@ class MainWindow(QMainWindow):
         self._transport.set_playing(False)
         self._transport.update_position(0.0)
         self._waveform.set_playhead(0.0)
+        self._sync_level()
 
     def _seek(self, t: float) -> None:
         self._player.seek(t)
         self._transport.update_position(t)
         self._waveform.set_playhead(t)
+        self._sync_level()
 
     @pyqtSlot(float)
     def _on_transport_seek(self, frac: float):
@@ -815,6 +909,7 @@ class MainWindow(QMainWindow):
             pos = self._player.position_sec
             self._transport.update_position(pos)
             self._waveform.set_playhead(pos, follow=True)
+            self._sync_level()
 
     # ------------------------------------------------------------------
     # About

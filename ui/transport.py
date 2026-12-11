@@ -39,10 +39,10 @@ class TransportBar(QWidget):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._play_btn.setObjectName('playBtn')
 
-        self._time_label = QLabel('0:00.0')
+        self._time_label = QLabel('0:00.00')
         self._time_label.setObjectName('timeReadout')
         self._time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._time_label.setMinimumWidth(110)
+        self._time_label.setMinimumWidth(130)
         self._duration_label = QLabel('/ 0:00.0')
         self._duration_label.setStyleSheet('color:#555; font-family:"Menlo","Monaco"; font-size:12px;')
 
@@ -108,8 +108,8 @@ class TransportBar(QWidget):
 
     def _update_label(self, time_sec: float) -> None:
         def fmt(s):
-            m = int(s) // 60
-            sec = s % 60
-            return f'{m}:{sec:04.1f}'
+            cs = int(round(s * 100))  # 1/100 秒
+            m, cs = divmod(cs, 6000)
+            return f'{m}:{cs / 100:05.2f}'
         self._time_label.setText(fmt(time_sec))
         self._duration_label.setText(f'/ {fmt(self._duration)}')

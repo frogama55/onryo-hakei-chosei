@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import soundfile as sf
 
-from audio.analyzer import compute_levels
+from audio.analyzer import compute_levels, quiet_change_time
 from audio.envelope import Envelope, GAIN_MAX_DB, GAIN_MIN_DB
 from audio.loader import LoadError, ensure_tools, load_file
 from audio.player import Player
@@ -95,6 +95,64 @@ class EnvelopeTest(unittest.TestCase):
         c = e.copy()
         e.add_point(5.0, -6.0)
         self.assertTrue(c.is_flat())
+
+
+class LevelFromTest(unittest.TestCase):
+    def test_changes_until_end_with_fade(self):
+        e = Envelope(60.0)
+        e.set_level_from(10.0, -6.0, 0.2)
+        self.assertEqual(e.get_points(), [(0.0, 0.0), (9.8, 0.0), (10.0, -6.0), (60.0, -6.0)])
+
+    def test_stops_before_next_change(self):
+        e = Envelope(60.0)
+        e.set_level_from(20.0, -12.0, 0.2)
+        e.set_level_from(10.0, -6.0, 0.2)
+        self.assertAlmostEqual(e.gain_db_at(15.0), -6.0)
+        self.assertAlmostEqual(e.gain_db_at(19.8), -6.0)
+        self.assertAlmostEqual(e.gain_db_at(30.0), -12.0)
+
+    def test_changing_again_moves_whole_section(self):
+        e = Envelope(60.0)
+        e.set_level_from(10.0, -6.0, 0.2)
+        e.set_level_from(20.0, -12.0, 0.2)
+        e.set_level_from(10.0, -3.0, 0.2)
+        self.assertAlmostEqual(e.gain_db_at(19.8), -3.0)
+        self.assertAlmostEqual(e.gain_db_at(5.0), 0.0)
+        self.assertEqual(len(e.get_points()), 6)
+
+    def test_from_start_and_no_fade(self):
+        e = Envelope(10.0)
+        e.set_level_from(0.0, -4.0, 0.2)
+        self.assertEqual(e.get_points(), [(0.0, -4.0), (10.0, -4.0)])
+        e.set_level_from(5.0, 2.0, 0.0)
+        self.assertAlmostEqual(e.gain_db_at(4.999), -4.0, delta=0.01)
+        self.assertAlmostEqual(e.gain_db_at(5.0), 2.0)
+
+    def test_change_at_moves_the_switch(self):
+        e = Envelope(10.0)
+        e.set_level_from(5.0, -6.0, 0.2, change_at=4.5)
+        self.assertAlmostEqual(e.gain_db_at(4.3), 0.0)
+        self.assertAlmostEqual(e.gain_db_at(4.5), -6.0)
+
+
+class QuietChangeTest(unittest.TestCase):
+    def setUp(self):
+        self.times = np.arange(0.025, 10.0, 0.05)
+        self.rms = np.full(len(self.times), -20.0)
+
+    def test_moves_into_gap_before_playhead(self):
+        self.rms[(self.times > 4.4) & (self.times < 4.7)] = -70.0
+        end = quiet_change_time(self.times, self.rms, 5.0, 0.2)
+        self.assertGreater(end, 4.5)
+        self.assertLessEqual(end, 4.7)
+
+    def test_stays_when_no_gap(self):
+        self.assertEqual(quiet_change_time(self.times, self.rms, 5.0, 0.2), 5.0)
+
+    def test_ignores_gap_after_playhead_and_too_far(self):
+        self.rms[(self.times > 5.2) & (self.times < 5.6)] = -70.0
+        self.rms[(self.times > 2.0) & (self.times < 2.5)] = -70.0
+        self.assertEqual(quiet_change_time(self.times, self.rms, 5.0, 0.2), 5.0)
 
 
 class LevelsTest(unittest.TestCase):

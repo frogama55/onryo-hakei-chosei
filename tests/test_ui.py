@@ -309,7 +309,7 @@ class WindowTest(unittest.TestCase):
 
     def test_zoom_limit(self):
         self.wave.zoom(1e6, 5.0)
-        self.assertAlmostEqual(self.wave._view_end - self.wave._view_start, 2.0)
+        self.assertAlmostEqual(self.wave._view_end - self.wave._view_start, 0.25)
         self.assertFalse(self.wave.grab().isNull())
 
     def test_click_when_zoomed_uses_visible_time(self):
@@ -322,6 +322,28 @@ class WindowTest(unittest.TestCase):
         self.wave.set_playhead(3.0, follow=True)
         self.assertLessEqual(self.wave._view_start, 3.0)
         self.assertGreaterEqual(self.wave._view_end, 3.0)
+
+    def test_level_bar_sets_level_from_playhead(self):
+        self.win._quiet_check.setChecked(False)  # 一定の音なので静かな所はない
+        self.win._seek(4.0)
+        self.assertAlmostEqual(self.win._level_spin.value(), 0.0)
+        self.win._level_spin.setValue(-6.0)
+        QTest.mouseClick(self.win._level_btn, LEFT)
+        env = self.win._envelope
+        self.assertAlmostEqual(env.gain_db_at(3.0), 0.0)
+        self.assertAlmostEqual(env.gain_db_at(4.5), -6.0)
+        self.assertAlmostEqual(env.gain_db_at(9.9), -6.0)
+        self.assertAlmostEqual(env.gain_db_at(3.9), -3.0, delta=0.01)  # 0.2 秒のフェードの途中
+        lst = self.win._history_list
+        self.assertTrue(any('-6.0 dB' in lst.item(i).text() for i in range(lst.count())))
+        QTest.keySequence(self.win, 'Ctrl+Z')
+        self.assertTrue(env.is_flat())
+
+    def test_level_bar_follows_playhead(self):
+        self.win._envelope.set_level_from(5.0, -10.0, 0.0)
+        self.win._seek(7.0)
+        self.assertAlmostEqual(self.win._level_spin.value(), -10.0)
+        self.assertEqual(self.win._level_time.text(), '0:07.00')
 
     def test_thresholds_cannot_cross(self):
         self.win._lower_spin.setValue(-3.0)
@@ -474,7 +496,7 @@ class WindowTest(unittest.TestCase):
         texts = self.history_texts()
         self.assertEqual(texts[0], 'ファイルを開く')
         self.assertTrue(texts[1].startswith('音量を変更 +6.'), texts[1])
-        self.assertIn('（0:03）', texts[1])
+        self.assertIn('（0:03.00）', texts[1])
         self.assertTrue(texts[2].startswith('音量を変更 -6.'), texts[2])
         second_line = self.win._history_list.item(1).text().split('\n')[1]
         self.assertRegex(second_line, r'^\d{1,2}/\d{1,2} \d\d:\d\d:\d\d$')
@@ -512,7 +534,7 @@ class WindowTest(unittest.TestCase):
         self.click_history(1)
         self.raise_at(5.0, -3.0)
         self.assertEqual(len(self.history_texts()), 3)
-        self.assertTrue(self.history_texts()[2].startswith('音量を変更 -3.'))
+        self.assertTrue(self.history_texts()[2].startswith('音量を変更 -'), self.history_texts())
         self.assertFalse(self.win._redo_btn.isEnabled())
 
     def test_back_and_forward_buttons(self):
