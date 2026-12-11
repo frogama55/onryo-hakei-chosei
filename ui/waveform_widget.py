@@ -2,15 +2,17 @@ import numpy as np
 from PyQt6.QtWidgets import QWidget, QSizePolicy
 from PyQt6.QtCore import Qt, QEvent, QPointF, pyqtSignal, QRectF
 from PyQt6.QtGui import (
-    QPainter, QPen, QBrush, QColor, QLinearGradient,
+    QPainter, QPen, QBrush, QColor,
     QPainterPath, QFont, QPixmap,
 )
 
 from audio.envelope import Envelope, GAIN_MIN_DB, GAIN_MAX_DB
+from ui.theme import WAVE
 
 DB_MIN = -64.0
 DB_MAX = 0.0
 CTRL_POINT_RADIUS = 7
+RULER_HEIGHT = 18
 HIT_RADIUS = 10
 MIN_VIEW_SEC = 2.0
 GAIN_SNAP_DB = 0.5
@@ -224,6 +226,9 @@ class WaveformWidget(QWidget):
                     self._draw_applied(painter, W, H)
                 self._draw_gain_scale(painter, W, H)
                 self._draw_envelope_line(painter)
+            self._draw_threshold_lines(painter, W, H)  # 目安の線と目盛りは波形の上に重ねる
+            self._draw_db_labels(painter, W)
+            self._draw_ruler(painter, W, H)
             self._draw_points(painter, W)
         self._draw_playhead(painter, W, H)
 
@@ -237,7 +242,7 @@ class WaveformWidget(QWidget):
         self._draw_grid(p, W, H)
         self._draw_threshold_zones(p, W, H)
         if self._rms_db is None:
-            p.setPen(QColor('#777'))
+            p.setPen(QColor(WAVE['empty_text']))
             p.setFont(QFont('Helvetica', 13))
             p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignCenter,
                        'ファイルを開くか、ここへドラッグしてください\n\n元のファイルは変更しません')
@@ -247,21 +252,33 @@ class WaveformWidget(QWidget):
             else:
                 self._draw_waveform(p, W, H)
             self._draw_time_axis(p, W, H)
-        self._draw_threshold_lines(p, W, H)
         p.end()
         return pixmap
 
     def _draw_background(self, p: QPainter, W: int, H: int):
-        p.fillRect(0, 0, W, H, QColor('#1a1a1a'))
+        p.fillRect(0, 0, W, H, QColor(WAVE['background']))
 
     def _draw_grid(self, p: QPainter, W: int, H: int):
         p.setFont(QFont('Helvetica', 9))
         for db in [-6, -12, -18, -24, -32, -40, -48, -56]:
             y = int(self._db_to_y(db))
-            p.setPen(QPen(QColor('#2a2a2a')))
+            p.setPen(QPen(QColor(WAVE['grid'])))
             p.drawLine(0, y, W, y)
-            p.setPen(QColor('#666'))
-            p.drawText(QRectF(W - 44, y - 13, 40, 12), Qt.AlignmentFlag.AlignRight, f'{db}')
+
+    @staticmethod
+    def _label(p: QPainter, rect: QRectF, text: str, color, align=Qt.AlignmentFlag.AlignLeft):
+        """波形の上でも読めるよう、文字の後ろに白い下地を敷く。"""
+        box = p.boundingRect(rect, align, text).adjusted(-2, 0, 2, 0)
+        p.fillRect(box, QColor(WAVE['label_bg']))
+        p.setPen(color if isinstance(color, QColor) else QColor(color))
+        p.drawText(rect, align, text)
+
+    def _draw_db_labels(self, p: QPainter, W: int):
+        p.setFont(QFont('Helvetica', 9))
+        for db in [-6, -12, -18, -24, -32, -40, -48, -56]:
+            y = int(self._db_to_y(db))
+            self._label(p, QRectF(W - 44, y - 13, 40, 12), f'{db}', WAVE['grid_label'],
+                        Qt.AlignmentFlag.AlignRight)
 
     def _draw_time_axis(self, p: QPainter, W: int, H: int):
         span = self._view_end - self._view_start
@@ -270,10 +287,26 @@ class WaveformWidget(QWidget):
         t = np.ceil(self._view_start / step) * step
         while t <= self._view_end:
             x = self._time_to_x(t)
-            p.setPen(QPen(QColor('#2a2a2a')))
+            p.setPen(QPen(QColor(WAVE['grid'])))
             p.drawLine(QPointF(x, 0), QPointF(x, H))
-            p.setPen(QColor('#888'))
-            p.drawText(QRectF(x + 3, H - 15, 70, 13), Qt.AlignmentFlag.AlignLeft, format_time(t))
+            t += step
+
+    def _draw_ruler(self, p: QPainter, W: int, H: int):
+        """下端の時間の目盛り。波形の上に重ねて描き、目盛りが波形に埋もれないようにする。"""
+        top = H - RULER_HEIGHT
+        p.fillRect(QRectF(0, top, W, RULER_HEIGHT), QColor(WAVE['ruler']))
+        p.setPen(QColor(WAVE['ruler_line']))
+        p.drawLine(QPointF(0, top), QPointF(W, top))
+        span = self._view_end - self._view_start
+        step = next((s for s in TIME_STEPS if s >= span / 8), TIME_STEPS[-1])
+        p.setFont(QFont('Helvetica', 9))
+        t = np.ceil(self._view_start / step) * step
+        while t <= self._view_end:
+            x = self._time_to_x(t)
+            p.setPen(QColor(WAVE['ruler_line']))
+            p.drawLine(QPointF(x, top), QPointF(x, top + 5))
+            p.setPen(QColor(WAVE['time_label']))
+            p.drawText(QRectF(x + 3, top + 2, 70, 13), Qt.AlignmentFlag.AlignLeft, format_time(t))
             t += step
 
     def _draw_threshold_zones(self, p: QPainter, W: int, H: int):
@@ -281,11 +314,11 @@ class WaveformWidget(QWidget):
         y_lower = self._db_to_y(self._lower_threshold)
 
         # Above upper: red
-        p.fillRect(QRectF(0, 0, W, y_upper), QColor(231, 76, 60, 35))
+        p.fillRect(QRectF(0, 0, W, y_upper), WAVE['zone_upper'])
         # Between thresholds: green
-        p.fillRect(QRectF(0, y_upper, W, y_lower - y_upper), QColor(39, 174, 96, 20))
+        p.fillRect(QRectF(0, y_upper, W, y_lower - y_upper), WAVE['zone_middle'])
         # Below lower: blue
-        p.fillRect(QRectF(0, y_lower, W, H - y_lower), QColor(52, 152, 219, 20))
+        p.fillRect(QRectF(0, y_lower, W, H - y_lower), WAVE['zone_lower'])
 
     @staticmethod
     def _polyline(ys) -> QPainterPath:
@@ -302,14 +335,10 @@ class WaveformWidget(QWidget):
         fill.lineTo(0.0, float(H))
         fill.closeSubpath()
 
-        grad = QLinearGradient(0, 0, 0, H)
-        grad.setColorAt(0.0, QColor(26, 111, 187, 220))
-        grad.setColorAt(0.5, QColor(26, 111, 187, 140))
-        grad.setColorAt(1.0, QColor(26, 111, 187, 30))
-        p.fillPath(fill, QBrush(grad))
+        p.fillPath(fill, QBrush(WAVE['fill']))  # 塗りは単色にして、すっきり見せる
 
-        pen = QPen(QColor(100, 160, 230, 200))
-        pen.setWidthF(1.5)
+        pen = QPen(QColor(WAVE['outline']))
+        pen.setWidthF(1.0)
         p.setPen(pen)
         p.drawPath(outline)
 
@@ -320,7 +349,7 @@ class WaveformWidget(QWidget):
     def _draw_original_outline(self, p: QPainter, W: int):
         """ドラッグ編集で、調整前の波形を薄い線で残す。"""
         _, rms, _ = self._columns(W)
-        pen = QPen(QColor(200, 200, 200, 90))
+        pen = QPen(WAVE['original'])
         pen.setWidthF(1.0)
         pen.setStyle(Qt.PenStyle.DashLine)
         p.setPen(pen)
@@ -333,7 +362,7 @@ class WaveformWidget(QWidget):
 
     def _draw_applied(self, p: QPainter, W: int, H: int):
         _, path, clipped = self._adjusted()
-        pen = QPen(QColor(120, 230, 150, 220))
+        pen = QPen(QColor(WAVE['applied']))
         pen.setWidthF(1.2)
         p.setPen(pen)
         p.drawPath(path)
@@ -343,15 +372,15 @@ class WaveformWidget(QWidget):
     def _draw_clipping(p: QPainter, clipped: list[float]):
         # 音割れする位置は上端に赤で示す
         for x in clipped:
-            p.fillRect(QRectF(x, 0, 1, 7), QColor('#ff3b30'))
+            p.fillRect(QRectF(x, 0, 1, 7), QColor(WAVE['clip']))
 
     def _draw_threshold_lines(self, p: QPainter, W: int, H: int):
         font = QFont('Helvetica', 9)
         p.setFont(font)
 
         for db, color_hex, label in [
-            (self._upper_threshold, '#e74c3c', f'上限 {self._upper_threshold:.0f} dB'),
-            (self._lower_threshold, '#e67e22', f'下限 {self._lower_threshold:.0f} dB'),
+            (self._upper_threshold, WAVE['upper'], f'上限 {self._upper_threshold:.0f} dB'),
+            (self._lower_threshold, WAVE['lower'], f'下限 {self._lower_threshold:.0f} dB'),
         ]:
             y = self._db_to_y(db)
             pen = QPen(QColor(color_hex))
@@ -360,18 +389,16 @@ class WaveformWidget(QWidget):
             p.setPen(pen)
             p.drawLine(QPointF(0, y), QPointF(W, y))
 
-            p.setPen(QPen(QColor(color_hex)))
-            p.drawText(QRectF(36, y - 16, 150, 14), Qt.AlignmentFlag.AlignLeft, label)
+            self._label(p, QRectF(36, y - 16, 150, 14), label, color_hex)
 
     def _draw_gain_scale(self, p: QPainter, W: int, H: int):
         # 増減なし（0 dB）の基準線とゲインの目盛り
         p.setFont(QFont('Helvetica', 9))
         for gain in GAIN_TICKS:
             y = min(max(self._gain_to_y(gain), 7.0), H - 21.0)  # 上下の端で切れないように
-            p.setPen(QColor(255, 220, 50, 150))
             text = f'{gain:+d}' if gain else '±0'
-            p.drawText(QRectF(4, y - 7, 30, 14), Qt.AlignmentFlag.AlignLeft, text)
-        pen = QPen(QColor(255, 220, 50, 90))
+            self._label(p, QRectF(4, y - 7, 30, 14), text, WAVE['gain_label'])
+        pen = QPen(WAVE['gain_zero'])
         pen.setStyle(Qt.PenStyle.DotLine)
         p.setPen(pen)
         y0 = self._gain_to_y(0.0)
@@ -385,7 +412,7 @@ class WaveformWidget(QWidget):
                 path.moveTo(pos)
             else:
                 path.lineTo(pos)
-        pen = QPen(QColor(255, 220, 50, 220))
+        pen = QPen(WAVE['envelope'])
         pen.setWidthF(2.0)
         p.setPen(pen)
         p.setBrush(Qt.BrushStyle.NoBrush)
@@ -402,31 +429,31 @@ class WaveformWidget(QWidget):
             is_drag = (i == self._dragging_idx)
 
             r = CTRL_POINT_RADIUS + (2 if (is_hover or is_drag) else 0)
-            p.setBrush(QBrush(QColor(255, 215, 0) if not is_drag else QColor(255, 255, 100)))
-            p.setPen(QPen(QColor('white'), 1.5))
+            p.setBrush(QBrush(QColor(WAVE['point_drag'] if is_drag else WAVE['point'])))
+            p.setPen(QPen(QColor(WAVE['point_border']), 1.2))
             p.drawEllipse(pos, r, r)
 
             if is_hover or is_drag:
-                p.setPen(QColor('white'))
+                p.setPen(QColor(WAVE['point_text']))
                 p.drawText(QRectF(min(x + 12, W - 110), max(y - 22, 2), 110, 14),
                            Qt.AlignmentFlag.AlignLeft, f'{gain:+.1f} dB  {format_time(t)}')
 
     def _draw_playhead(self, p: QPainter, W: int, H: int):
         x = self._time_to_x(self._playhead)
-        pen = QPen(QColor(255, 255, 255, 200))
-        pen.setWidthF(1.5)
+        pen = QPen(QColor(WAVE['playhead']))
+        pen.setWidthF(1.2)
         p.setPen(pen)
         p.drawLine(QPointF(x, 0), QPointF(x, H))
 
         # Triangle handle at top
-        p.setBrush(QBrush(QColor('white')))
+        p.setBrush(QBrush(QColor(WAVE['playhead'])))
         p.setPen(Qt.PenStyle.NoPen)
         tri = QPainterPath()
         tri.moveTo(x - 5, 0)
         tri.lineTo(x + 5, 0)
         tri.lineTo(x, 9)
         tri.closeSubpath()
-        p.fillPath(tri, QColor('white'))
+        p.fillPath(tri, QColor(WAVE['playhead']))
 
     # ------------------------------------------------------------------
     # Mouse events

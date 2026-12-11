@@ -7,8 +7,8 @@ from pathlib import Path
 import numpy as np
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QPushButton, QButtonGroup, QLabel, QDoubleSpinBox, QGroupBox,
-    QFileDialog, QSplitter, QFrame, QMessageBox,
+    QPushButton, QButtonGroup, QLabel, QDoubleSpinBox,
+    QFileDialog, QFrame, QMessageBox,
     QStatusBar, QProgressBar, QScrollBar, QListWidget, QListWidgetItem,
 )
 from PyQt6.QtCore import Qt, QEvent, QTimer, pyqtSlot
@@ -22,6 +22,7 @@ from utils import edit_store
 from utils.exporter import AUDIO_OUTPUTS
 from utils.history import EditHistory
 from ui.waveform_widget import MODE_DRAG, MODE_LINE, WaveformWidget
+from ui.theme import STYLE
 from ui.transport import TransportBar
 from ui.workers import ExportWorker, LoadedFile, LoadWorker
 
@@ -56,7 +57,7 @@ HINTS = {
         '• クリック → 点を追加\n'
         '• 点をドラッグ → 音量を調整\n'
         '• 右クリック → 点を削除\n'
-        '• 黄色の線 → 音量の増減\n'
+        '• オレンジの線 → 音量の増減\n'
         '• 緑の線 → 調整後の音量\n'
         + _COMMON_HINTS
     ),
@@ -104,13 +105,17 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
+        # 時刻の欄（再生のボタンは上のツールバーに並べる）
+        self._transport = TransportBar()
+
         # Toolbar
         toolbar = self._build_toolbar()
         root.addWidget(toolbar)
 
-        # Main splitter (waveform | side panel)
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setHandleWidth(4)
+        # 左にトラックの欄、右に波形
+        main = QHBoxLayout()
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
 
         self._waveform = WaveformWidget()
         self._scroll = QScrollBar(Qt.Orientation.Horizontal)
@@ -121,18 +126,11 @@ class MainWindow(QMainWindow):
         wave_layout.setSpacing(0)
         wave_layout.addWidget(self._waveform, stretch=1)
         wave_layout.addWidget(self._scroll)
-        splitter.addWidget(wave_area)
 
-        side = self._build_side_panel()
-        splitter.addWidget(side)
-        splitter.setSizes([800, 200])
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 0)
+        main.addWidget(self._build_side_panel())
+        main.addWidget(wave_area, stretch=1)
+        root.addLayout(main, stretch=1)
 
-        root.addWidget(splitter, stretch=1)
-
-        # Transport
-        self._transport = TransportBar()
         root.addWidget(self._transport)
 
         # Status bar
@@ -145,7 +143,7 @@ class MainWindow(QMainWindow):
         self._status.addPermanentWidget(self._progress)
         self._status.showMessage('ファイルを開くか、ここへドラッグしてください')
 
-        self._apply_dark_style()
+        self.setStyleSheet(STYLE)
 
     def _build_menu(self):
         menu = self.menuBar()
@@ -218,7 +216,7 @@ class MainWindow(QMainWindow):
         bar = QWidget()
         bar.setObjectName('toolbar')
         bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        bar.setFixedHeight(44)
+        bar.setFixedHeight(46)
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(10, 4, 10, 4)
         layout.setSpacing(8)
@@ -233,7 +231,7 @@ class MainWindow(QMainWindow):
 
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.VLine)
-        sep.setStyleSheet('color:#444;')
+        sep.setStyleSheet('color:#c4c4c4;')
 
         self._drag_btn = QPushButton('ドラッグ編集')
         self._drag_btn.setToolTip('波形をつまんで上下に動かし、その部分の音量を変えます')
@@ -258,7 +256,7 @@ class MainWindow(QMainWindow):
 
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.Shape.VLine)
-        sep2.setStyleSheet('color:#444;')
+        sep2.setStyleSheet('color:#c4c4c4;')
 
         threshold_tip = '波形の背景の色分けに使う目安です。音は変わりません'
         threshold_label = QLabel('目安')
@@ -270,7 +268,7 @@ class MainWindow(QMainWindow):
         self._upper_spin.setValue(-6.0)
         self._upper_spin.setSuffix(' dB')
         self._upper_spin.setDecimals(1)
-        self._upper_spin.setFixedWidth(90)
+        self._upper_spin.setFixedWidth(84)
 
         threshold_label_lo = QLabel('下限')
         self._lower_spin = QDoubleSpinBox()
@@ -278,7 +276,7 @@ class MainWindow(QMainWindow):
         self._lower_spin.setValue(-40.0)
         self._lower_spin.setSuffix(' dB')
         self._lower_spin.setDecimals(1)
-        self._lower_spin.setFixedWidth(90)
+        self._lower_spin.setFixedWidth(84)
         for spin in [self._upper_spin, self._lower_spin]:
             spin.setToolTip(threshold_tip)
             spin.installEventFilter(self)  # 入力欄にカーソルがあってもスペースで再生する
@@ -303,34 +301,45 @@ class MainWindow(QMainWindow):
         view_label = QLabel('表示')
         view_label.setObjectName('groupLabel')
 
-        for w in [open_btn, export_btn, sep, mode_label]:
-            layout.addWidget(w)
+        transport = QHBoxLayout()
+        transport.setSpacing(2)
+        for b in self._transport.buttons():
+            transport.addWidget(b)
+        sep3 = QFrame()
+        sep3.setFrameShape(QFrame.Shape.VLine)
+        sep3.setStyleSheet('color:#c4c4c4;')
+
+        layout.addLayout(transport)
+        layout.addWidget(sep)
+        layout.addWidget(mode_label)
         layout.addLayout(modes)
-        for w in [reset_btn, sep2, threshold_label, threshold_label_up, self._upper_spin,
-                  threshold_label_lo, self._lower_spin]:
-            layout.addWidget(w)
-        layout.addStretch()
+        layout.addWidget(reset_btn)
+        layout.addWidget(sep2)
         layout.addWidget(view_label)
         for b in zoom_btns:
             layout.addWidget(b)
+        layout.addWidget(sep3)
+        for w in [threshold_label, threshold_label_up, self._upper_spin,
+                  threshold_label_lo, self._lower_spin]:
+            layout.addWidget(w)
+        layout.addStretch()
+        layout.addWidget(open_btn)
+        layout.addWidget(export_btn)
         self._toolbar = bar
         return bar
 
     def _build_side_panel(self) -> QWidget:
+        """左のトラックの欄。ファイルの情報と保存の状態、編集の履歴、操作のヒント。"""
         panel = QWidget()
-        panel.setObjectName('sidePanel')
+        panel.setObjectName('trackPanel')
         panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        panel.setFixedWidth(210)
+        panel.setFixedWidth(220)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(10, 8, 10, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(6)
 
-        # ファイルと保存の状態
-        info_group = QGroupBox('ファイルと保存')
-        info_layout = QVBoxLayout(info_group)
-        info_layout.setSpacing(6)
         self._info_label = QLabel('—')
-        self._info_label.setStyleSheet('color:#888; font-size:11px;')
+        self._info_label.setStyleSheet('color:#555; font-size:11px;')
         self._info_label.setMinimumHeight(48)  # 3行
         self._save_label = QLabel()
         self._save_label.setObjectName('saveStatus')
@@ -341,28 +350,31 @@ class MainWindow(QMainWindow):
         how_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         how_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         how_btn.clicked.connect(self._show_save_help)
-        info_layout.addWidget(self._info_label)
-        info_layout.addWidget(self._save_label)
-        info_layout.addWidget(how_btn, alignment=Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self._info_label)
+        layout.addWidget(self._save_label)
+        layout.addWidget(how_btn, alignment=Qt.AlignmentFlag.AlignLeft)
         self._update_save_status()
 
-        # Hint
-        hint_group = QGroupBox('操作方法')
-        hint_layout = QVBoxLayout(hint_group)
-        self._hint = QLabel(HINTS[MODE_DRAG])
-        self._hint.setStyleSheet('color:#666; font-size:11px; line-height:1.8;')
-        hint_layout.addWidget(self._hint)
-
-        layout.addWidget(info_group)
-        layout.addWidget(hint_group)
         layout.addWidget(self._build_history_panel(), stretch=1)
+
+        self._hint = QLabel(HINTS[MODE_DRAG])
+        self._hint.setStyleSheet('color:#6a6a6a; font-size:11px;')
+        self._hint.setWordWrap(True)
+        title = QLabel('操作方法')
+        title.setObjectName('sectionTitle')
+        layout.addWidget(title)
+        layout.addWidget(self._hint)
         return panel
 
     def _build_history_panel(self) -> QWidget:
-        group = QGroupBox('編集の履歴')
+        group = QWidget()
         layout = QVBoxLayout(group)
-        layout.setContentsMargins(6, 8, 6, 6)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
+
+        title = QLabel('編集の履歴')
+        title.setObjectName('sectionTitle')
+        layout.addWidget(title)
 
         buttons = QHBoxLayout()
         buttons.setSpacing(6)
@@ -454,7 +466,7 @@ class MainWindow(QMainWindow):
         # 横の欄の幅は固定なので、長い名前は途中を省く（全体はツールチップで見られる）
         name = self._info_label.fontMetrics().elidedText(p.name, Qt.TextElideMode.ElideMiddle, 160)
         self._info_label.setText(
-            f'<span style="color:#ddd">{html.escape(name)}</span><br>'
+            f'<span style="color:#222; font-size:13px; font-weight:bold">{html.escape(name)}</span><br>'
             f'{p.suffix.upper()[1:]}・{channels}・{file.sr / 1000:g} kHz<br>'
             f'{minutes}分{seconds:02d}秒・ピーク {float(file.peak_db.max()):.1f} dB'
         )
@@ -581,9 +593,9 @@ class MainWindow(QMainWindow):
         return [('元のファイル', '変更しません', 'ok'), ('編集内容', *edits), ('書き出し', *export)]
 
     def _update_save_status(self) -> None:
-        colors = {'ok': '#8fd19e', 'warn': '#f0b450', 'error': '#ff6b6b', 'muted': '#777'}
+        colors = {'ok': '#2e8b45', 'warn': '#b26a00', 'error': '#d0302a', 'muted': '#888'}
         rows = ''.join(
-            f'<tr><td style="color:#999; padding-right:8px">{name}</td>'
+            f'<tr><td style="color:#666; padding-right:8px">{name}</td>'
             f'<td style="color:{colors[kind]}">{html.escape(value)}</td></tr>'
             for name, value, kind in self.save_status())
         self._save_label.setText(f'<table cellspacing="0" cellpadding="1">{rows}</table>')
@@ -705,7 +717,7 @@ class MainWindow(QMainWindow):
             item = QListWidgetItem(f'{entry.label}\n{when}')
             item.setToolTip(f'{entry.label}\n{entry.time:%Y-%m-%d %H:%M:%S}')
             if i > self._history.index:
-                item.setForeground(QColor('#5a5a5a'))
+                item.setForeground(QColor('#b0b0b0'))
             lst.addItem(item)
         if self._history.entries:
             lst.setCurrentRow(self._history.index)
@@ -867,69 +879,3 @@ class MainWindow(QMainWindow):
             return
         self._player.stop()
         event.accept()
-
-    # ------------------------------------------------------------------
-    # Style
-    # ------------------------------------------------------------------
-
-    def _apply_dark_style(self):
-        self.setStyleSheet('''
-            QMainWindow, QWidget { background:#1e1e1e; color:#d0d0d0; }
-            QMenuBar { background:#252525; color:#ccc; }
-            QMenuBar::item:selected { background:#333; }
-            QMenu { background:#2a2a2a; color:#ccc; border:1px solid #444; }
-            QMenu::item:selected { background:#1a6fbb; }
-            QPushButton {
-                background:#333; color:#ccc; border:1px solid #444;
-                border-radius:4px; padding:4px 12px; font-size:12px;
-            }
-            QPushButton:hover { background:#4a4a4a; border-color:#9a9a9a; color:white; }
-            QPushButton:pressed { background:#262626; }
-            QPushButton:disabled { color:#666; border-color:#3a3a3a; }
-            QPushButton:checked { background:#1a5c3a; border-color:#2a9a60; color:#a0ffc8; }
-            QPushButton:checked:hover { background:#227048; border-color:#80e0a8; }
-            QPushButton#segLeft { border-top-right-radius:0; border-bottom-right-radius:0; }
-            QPushButton#segRight {
-                border-top-left-radius:0; border-bottom-left-radius:0; border-left:none;
-            }
-            QPushButton#primaryBtn {
-                background:#1a6fbb; border-color:#1a6fbb; color:white;
-            }
-            QPushButton#primaryBtn:hover { background:#3a90dd; border-color:#9ccaf5; }
-            QDoubleSpinBox {
-                background:#1a1a1a; color:#ccc; border:1px solid #444;
-                border-radius:3px; padding:2px 4px;
-            }
-            QDoubleSpinBox:hover { border-color:#9a9a9a; }
-            #toolbar { background:#252525; border-bottom:1px solid #333; }
-            #toolbar QLabel, #toolbar QFrame { background:transparent; }
-            QLabel#groupLabel { color:#888; font-size:11px; }
-            #sidePanel { background:#222; border-left:1px solid #333; }
-            #sidePanel QWidget { background:#222; }
-            QPushButton#linkBtn {
-                background:transparent; border:none; color:#6aa8e8; padding:0; font-size:11px;
-            }
-            QPushButton#linkBtn:hover { color:#9ccaf5; text-decoration:underline; }
-            QListWidget#historyList {
-                background:#1a1a1a; color:#ccc; border:1px solid #333;
-                border-radius:3px; font-size:11px;
-            }
-            QListWidget#historyList::item { padding:3px 4px; border-bottom:1px solid #262626; }
-            QListWidget#historyList::item:hover { background:#333; }
-            QListWidget#historyList::item:selected { background:#1a5c3a; color:#a0ffc8; }
-            QListWidget#historyList QScrollBar:vertical { background:#1a1a1a; width:8px; }
-            QListWidget#historyList QScrollBar::handle:vertical {
-                background:#444; border-radius:4px; min-height:20px;
-            }
-            QListWidget#historyList QScrollBar::add-line, QListWidget#historyList QScrollBar::sub-line {
-                height:0;
-            }
-            QGroupBox {
-                color:#888; border:1px solid #333; border-radius:4px;
-                margin-top:10px; padding-top:6px; font-size:11px;
-            }
-            QGroupBox::title { subcontrol-origin:margin; left:8px; }
-            QSplitter::handle { background:#333; }
-            QLabel { color:#ccc; }
-            QStatusBar { background:#252525; color:#888; font-size:11px; }
-        ''')

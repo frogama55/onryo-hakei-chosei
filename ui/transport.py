@@ -1,68 +1,72 @@
 from PyQt6.QtWidgets import (
     QWidget, QHBoxLayout, QPushButton, QSlider, QLabel, QSizePolicy
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal
 
 
 class TransportBar(QWidget):
+    """下の時刻の欄。再生のボタンは buttons() で取り出し、上のツールバーに並べる。"""
     play_pause_toggled = pyqtSignal()
     stop_requested = pyqtSignal()
     seek_requested = pyqtSignal(float)   # fraction 0.0–1.0
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setObjectName('timeBar')
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._duration: float = 0.0
         self._is_playing: bool = False
         self._seeking: bool = False
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 4, 12, 4)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setSpacing(12)
 
+        self._start_btn = QPushButton('⏮')
+        self._start_btn.setToolTip('先頭へ')
+        self._start_btn.clicked.connect(lambda: self.seek_requested.emit(0.0))
         self._play_btn = QPushButton('▶')
-        self._play_btn.setFixedSize(32, 32)
-        self._play_btn.setStyleSheet(
-            'QPushButton { background:#1a6fbb; color:white; border-radius:16px; font-size:14px; border:none; padding:0; }'
-            'QPushButton:hover { background:#2080cc; }'
-        )
+        self._play_btn.setToolTip('再生 / 一時停止（スペース）')
         self._play_btn.clicked.connect(self._on_play_clicked)
-        self._play_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-
         self._stop_btn = QPushButton('■')
-        self._stop_btn.setFixedSize(28, 28)
-        self._stop_btn.setStyleSheet(
-            'QPushButton { background:#333; color:#ccc; border-radius:4px; font-size:12px; border:1px solid #444; padding:0; }'
-            'QPushButton:hover { background:#3a3a3a; }'
-        )
+        self._stop_btn.setToolTip('停止')
         self._stop_btn.clicked.connect(self.stop_requested)
-        self._stop_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._end_btn = QPushButton('⏭')
+        self._end_btn.setToolTip('末尾へ')
+        self._end_btn.clicked.connect(lambda: self.seek_requested.emit(1.0))
+        for b in self.buttons():
+            b.setObjectName('transportBtn')
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._play_btn.setObjectName('playBtn')
 
-        self._time_label = QLabel('0:00.0 / 0:00.0')
-        self._time_label.setStyleSheet('color:#aaa; font-family:"Menlo","Monaco","Courier New"; font-size:12px;')
-        self._time_label.setMinimumWidth(120)
+        self._time_label = QLabel('0:00.0')
+        self._time_label.setObjectName('timeReadout')
+        self._time_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._time_label.setMinimumWidth(110)
+        self._duration_label = QLabel('/ 0:00.0')
+        self._duration_label.setStyleSheet('color:#555; font-family:"Menlo","Monaco"; font-size:12px;')
 
         self._slider = QSlider(Qt.Orientation.Horizontal)
         self._slider.setRange(0, 10000)
         self._slider.setValue(0)
         self._slider.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self._slider.setStyleSheet(
-            'QSlider::groove:horizontal { height:4px; background:#333; border-radius:2px; }'
-            'QSlider::handle:horizontal { width:14px; height:14px; background:white; '
-            '  border-radius:7px; margin:-5px 0; }'
-            'QSlider::sub-page:horizontal { background:#1a6fbb; border-radius:2px; }'
-        )
         self._slider.sliderPressed.connect(self._on_slider_pressed)
         self._slider.sliderReleased.connect(self._on_slider_released)
         self._slider.sliderMoved.connect(self._on_slider_moved)
 
-        layout.addWidget(self._play_btn)
-        layout.addWidget(self._stop_btn)
+        caption = QLabel('再生位置')
+        caption.setStyleSheet('color:#6a6a6a; font-size:11px;')
+        layout.addWidget(caption)
         layout.addWidget(self._time_label)
+        layout.addWidget(self._duration_label)
         layout.addWidget(self._slider)
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
+
+    def buttons(self) -> list[QPushButton]:
+        return [self._start_btn, self._play_btn, self._stop_btn, self._end_btn]
 
     def set_duration(self, duration: float) -> None:
         self._duration = duration
@@ -107,4 +111,5 @@ class TransportBar(QWidget):
             m = int(s) // 60
             sec = s % 60
             return f'{m}:{sec:04.1f}'
-        self._time_label.setText(f'{fmt(time_sec)} / {fmt(self._duration)}')
+        self._time_label.setText(fmt(time_sec))
+        self._duration_label.setText(f'/ {fmt(self._duration)}')
