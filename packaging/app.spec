@@ -53,5 +53,8 @@ app = BUNDLE(
         'NSHighResolutionCapable': True,
         'LSMinimumSystemVersion': '15.5',  # 同梱の Python に合わせる
         'LSApplicationCategoryType': 'public.app-category.music',
+        # macOS が足すメニュー（音声入力、絵文字など）や保存ダイアログを日本語にする
+        'CFBundleDevelopmentRegion': 'ja',
+        'CFBundleLocalizations': ['ja'],
     },
 )

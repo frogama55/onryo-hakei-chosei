@@ -9,6 +9,7 @@ from audio.envelope import Envelope
 from audio.loader import ensure_tools, load_file, tool_path
 from ui.main_window import MainWindow
 from utils.exporter import export_audio, export_video
+from utils.qt_ja import JapaneseTranslator
 
 
 def report_exception(kind, value, tb):
@@ -40,6 +41,8 @@ def main():
 
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    translator = JapaneseTranslator(app)  # メニューを作る前に入れる
+    app.installTranslator(translator)
 
     window = MainWindow()
     window.show()
