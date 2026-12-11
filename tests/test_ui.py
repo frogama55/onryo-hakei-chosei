@@ -92,6 +92,24 @@ class WindowTest(unittest.TestCase):
         self.assertIn(APP_NAME, text)
         self.assertIn('かねごん', text)
         self.assertIn('https://github.com/frogama55/onryo-hakei-chosei', text)
+        self.assertIn('無保証', text)
+        self.assertIn('再配布', text)
+        self.assertIn('ライセンスを表示', text)
+
+    def test_about_opens_licenses_folder(self):
+        folder = Path(tempfile.gettempdir())
+
+        def click_show(box):
+            button = next(b for b in box.buttons() if b.text() == 'ライセンスを表示')
+            self.assertTrue(button.isEnabled())
+            button.click()
+            return 0
+
+        with mock.patch('ui.main_window.licenses_dir', return_value=folder), \
+                mock.patch.object(QMessageBox, 'exec', click_show), \
+                mock.patch('ui.main_window.subprocess.run') as run:
+            self.win._show_about()
+        run.assert_called_once_with(['open', str(folder)], check=False)
 
     def test_loaded_state(self):
         self.assertIn('test.wav', self.win.windowTitle())

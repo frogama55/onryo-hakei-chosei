@@ -1,5 +1,6 @@
 import html
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -23,6 +24,16 @@ from utils.history import EditHistory
 from ui.waveform_widget import MODE_DRAG, MODE_LINE, WaveformWidget
 from ui.transport import TransportBar
 from ui.workers import ExportWorker, LoadedFile, LoadWorker
+
+
+def licenses_dir() -> Path | None:
+    """同梱のライセンス文書のフォルダ。開発時はビルドで集めたものを使う。"""
+    if getattr(sys, 'frozen', False):
+        path = Path(sys._MEIPASS) / 'licenses'
+    else:
+        path = Path(__file__).resolve().parent.parent / 'third_party' / 'licenses'
+    return path if path.is_dir() else None
+
 
 CLIP_WARN_SEC = 0.05
 HISTORY_MAX = 100
@@ -800,17 +811,30 @@ class MainWindow(QMainWindow):
     def about_text(self) -> str:
         lines = [f'<b>{APP_NAME}</b> {VERSION}']
         if COPYRIGHT_HOLDER:
-            lines.append(f'&copy; {COPYRIGHT_HOLDER}')
-        lines.append('GNU General Public License v3.0 のもとで配布しています。無保証です。')
+            lines.append(f'Copyright &copy; 2026 {COPYRIGHT_HOLDER}')
+        lines.append('このソフトウェアはフリーソフトウェアです。GNU General Public License v3.0 の'
+                     '条件のもとで、再配布や改変ができます。<b>無保証です。</b>')
         lines.append(FFMPEG_NOTICE)
-        lines.append('Qt と PyQt6 を使用しています。詳細は同梱の THIRD_PARTY_NOTICES.md を参照してください。')
+        lines.append('FFmpeg、LAME、Qt、PyQt6、libsndfile など第三者のソフトウェアを含みます。'
+                     'ライセンスの全文と各ソフトウェアの表記は「ライセンスを表示」から確認できます。')
         if SOURCE_URL:
             lines.append(f'ソースコード: <a href="{SOURCE_URL}">{SOURCE_URL}</a>')
         return '<br><br>'.join(lines)
 
     @pyqtSlot()
     def _show_about(self):
-        QMessageBox.about(self, f'{APP_NAME}について', self.about_text())
+        box = QMessageBox(self)
+        box.setWindowTitle(f'{APP_NAME}について')
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setText(self.about_text())
+        box.setIconPixmap(self.windowIcon().pixmap(64, 64))
+        licenses = licenses_dir()
+        show = box.addButton('ライセンスを表示', QMessageBox.ButtonRole.ActionRole)
+        show.setEnabled(licenses is not None)
+        box.addButton(QMessageBox.StandardButton.Ok)
+        box.exec()
+        if box.clickedButton() is show and licenses is not None:
+            subprocess.run(['open', str(licenses)], check=False)
 
     # ------------------------------------------------------------------
     # Window events

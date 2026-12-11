@@ -32,9 +32,19 @@ done < <(find "$APP" -type f -perm -u+x -print0; find "$APP" -type f \( -name '*
 # 5. 個人のパスが FFmpeg に残っていない
 if grep -rlaE '/Users/[a-z]' "$FRAMEWORKS/ffmpeg" >/dev/null 2>&1; then fail "FFmpeg に個人のパスが残っています"; fi
 
-# 6. ライセンス文書
-for name in LICENSE.txt THIRD_PARTY_NOTICES.md FFmpeg-LGPL-2.1.txt LAME-LGPL.txt Qt-LGPL.txt FFmpeg-BUILD_INFO.txt; do
-    [ -s "$APP/Contents/Resources/licenses/$name" ] || fail "ライセンス文書がありません: $name"
+# 6. 使わない Qt の部品が入っていない（packaging/app.spec で外す。入ると表記とソースの提供が足りなくなる）
+EXTRA_QT="$(find "$APP" -name 'QtPdf*' -o -name 'QtNetwork*' -o -name 'QtSvg*' -o -name 'libqtiff*' \
+    -o -name 'libqwebp*' -o -name 'libqjpeg*' -o -name 'libqsvg*' -o -name 'libqpdf*' -o -name '*.qm' | head -5)"
+[ -z "$EXTRA_QT" ] || fail "外したはずの Qt の部品: $EXTRA_QT"
+
+# 7. ライセンス文書（scripts/collect_licenses.py）
+LIC="$APP/Contents/Resources/licenses"
+for name in LICENSE.txt THIRD_PARTY_NOTICES.md FFmpeg/LGPL-2.1.txt FFmpeg/BUILD_INFO.txt LAME/LGPL.txt \
+    Qt/LICENSE Qt/GPL-3.0.txt Qt/third-party.txt PyQt6/LICENSE libsndfile/LGPL-2.1.txt \
+    libsndfile/mpg123-COPYING.txt libsndfile/FLAC-COPYING.Xiph.txt libsndfile/opus-COPYING.txt \
+    PortAudio/LICENSE.txt Python/LICENSE.txt Python/license-and-incorporated-software.rst \
+    NumPy/LICENSE.txt gettext-libintl/LGPL-2.1.txt PyInstaller/COPYING.txt; do
+    [ -s "$LIC/$name" ] || fail "ライセンス文書がありません: $name"
 done
 
 [ "$FAILED" = 0 ] || { echo "監査に失敗しました。配布してはいけません。" >&2; exit 1; }
