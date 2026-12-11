@@ -71,6 +71,7 @@ class WaveformWidget(QWidget):
         self._playhead: float = 0.0     # seconds
         self._view_start: float = 0.0
         self._view_end: float = 0.0
+        self._fade_preview: tuple[float, float] | None = None  # 押す前に見せる切り替えの区間
 
         # 再生中は毎秒20回描き直すので、重い部分は作り置く
         self._background: QPixmap | None = None
@@ -116,6 +117,11 @@ class WaveformWidget(QWidget):
             span = self._view_end - self._view_start
             self.set_view(time_sec - span * 0.05, span)
         self.update()
+
+    def set_fade_preview(self, span: tuple[float, float] | None) -> None:
+        if span != self._fade_preview:
+            self._fade_preview = span
+            self.update()
 
     def playhead(self) -> float:
         return self._playhead
@@ -240,11 +246,40 @@ class WaveformWidget(QWidget):
                     self._draw_applied(painter, W, H)
                 self._draw_gain_scale(painter, W, H)
                 self._draw_envelope_line(painter)
+            self._draw_fades(painter, H)
             self._draw_threshold_lines(painter, W, H)  # 目安の線と目盛りは波形の上に重ねる
             self._draw_db_labels(painter, W)
             self._draw_ruler(painter, W, H)
             self._draw_points(painter, W)
         self._draw_playhead(painter, W, H)
+
+    def _draw_fades(self, p: QPainter, H: int) -> None:
+        """音量が切り替わっている区間（フェード）を薄いオレンジの帯で示す。"""
+        bottom = H - RULER_HEIGHT
+        p.setFont(QFont('Helvetica', 9))
+        pts = self._envelope.get_points()
+        for (t0, g0), (t1, g1) in zip(pts, pts[1:]):
+            if abs(g1 - g0) < 0.05 or t1 < self._view_start or t0 > self._view_end:
+                continue
+            x0, x1 = self._time_to_x(t0), self._time_to_x(t1)
+            if x1 - x0 < 1.0:
+                x0, x1 = x0 - 0.5, x0 + 0.5
+            p.fillRect(QRectF(x0, 0, x1 - x0, bottom), QColor(WAVE['fade']))
+            if x1 - x0 >= 30:  # 帯が狭いときは文字を帯の外へはみ出させる
+                self._label(p, QRectF(x0 + 3, bottom - 16, 120, 13),
+                            f'フェード {t1 - t0:.2f}秒', WAVE['fade_label'])
+        if self._fade_preview is not None:
+            t0, t1 = self._fade_preview
+            x0, x1 = self._time_to_x(t0), self._time_to_x(t1)
+            if x1 - x0 < 2.0:
+                x0, x1 = (x0 + x1) / 2 - 1, (x0 + x1) / 2 + 1
+            p.fillRect(QRectF(x0, 0, x1 - x0, bottom), QColor(WAVE['fade_preview']))
+            pen = QPen(QColor(WAVE['fade_edge']), 1, Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.drawLine(QPointF(x0, 0), QPointF(x0, bottom))
+            p.drawLine(QPointF(x1, 0), QPointF(x1, bottom))
+            text = 'ここで切り替え' if t1 - t0 < 0.005 else f'ここで切り替え（フェード {t1 - t0:.2f}秒）'
+            self._label(p, QRectF(x1 + 4, 22, 220, 14), text, WAVE['fade_label'])
 
     def _build_background(self, W: int, H: int) -> QPixmap:
         ratio = self.devicePixelRatio()

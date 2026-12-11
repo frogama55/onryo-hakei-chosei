@@ -339,6 +339,18 @@ class WindowTest(unittest.TestCase):
         QTest.keySequence(self.win, 'Ctrl+Z')
         self.assertTrue(env.is_flat())
 
+    def test_fade_preview_shows_until_applied(self):
+        self.win._quiet_check.setChecked(False)
+        self.win._seek(4.0)
+        self.assertIsNone(self.wave._fade_preview)
+        self.win._level_spin.setValue(-6.0)
+        self.assertEqual(self.wave._fade_preview, (3.8, 4.0))
+        self.win._fade_spin.setValue(0.5)
+        self.assertEqual(self.wave._fade_preview, (3.5, 4.0))
+        QTest.mouseClick(self.win._level_btn, LEFT)
+        self.assertIsNone(self.wave._fade_preview)
+        self.assertFalse(self.wave.grab().isNull())
+
     def test_level_bar_follows_playhead(self):
         self.win._envelope.set_level_from(5.0, -10.0, 0.0)
         self.win._seek(7.0)

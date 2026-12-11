@@ -363,6 +363,7 @@ class MainWindow(QMainWindow):
         self._level_spin.lineEdit().returnPressed.connect(self._apply_level)
 
         fade_label = QLabel('フェード')
+        fade_label.setToolTip('音量を急に変えず、少しずつ切り替えること。その長さを秒で指定します')
         self._fade_spin = QDoubleSpinBox()
         self._fade_spin.setRange(0.0, 3.0)
         self._fade_spin.setDecimals(2)
@@ -370,8 +371,11 @@ class MainWindow(QMainWindow):
         self._fade_spin.setValue(0.2)
         self._fade_spin.setSuffix(' 秒')
         self._fade_spin.setFixedWidth(84)
-        self._fade_spin.setToolTip('音量を切り替えるのにかける時間。0 にすると瞬時に切り替えます')
+        self._fade_spin.setToolTip('音量を切り替えるのにかける時間。0 にすると瞬時に切り替えます。'
+                                   '切り替わる区間は波形の上にオレンジの帯で出ます')
         self._fade_spin.installEventFilter(self)
+        fade_note = QLabel('音量を少しずつ切り替える時間')
+        fade_note.setObjectName('groupLabel')
 
         self._quiet_check = QCheckBox('静かな所で切り替える')
         self._quiet_check.setChecked(True)
@@ -380,8 +384,12 @@ class MainWindow(QMainWindow):
         for w in [self._level_btn, self._quiet_check]:
             w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
+        self._level_spin.valueChanged.connect(self._update_fade_preview)
+        self._fade_spin.valueChanged.connect(self._update_fade_preview)
+        self._quiet_check.toggled.connect(self._update_fade_preview)
+
         for w in [title, self._level_time, self._level_spin, self._level_btn,
-                  fade_label, self._fade_spin, self._quiet_check]:
+                  fade_label, self._fade_spin, fade_note, self._quiet_check]:
             layout.addWidget(w)
         layout.addStretch()
         self._level_bar = bar
@@ -396,6 +404,27 @@ class MainWindow(QMainWindow):
             self._level_spin.blockSignals(True)
             self._level_spin.setValue(round(self._envelope.gain_db_at(t), 1))
             self._level_spin.blockSignals(False)
+        self._update_fade_preview()
+
+    def _planned_change(self) -> tuple[float, float]:
+        """「この音量にする」で切り替えを終える時刻と、フェードの長さ。"""
+        t = self._waveform.playhead()
+        fade = self._fade_spin.value()
+        if self._quiet_check.isChecked() and fade > 0 and self._file is not None:
+            t = quiet_change_time(self._file.times, self._file.rms_db, t, fade)
+        return t, fade
+
+    def _update_fade_preview(self, *_) -> None:
+        """音量の数字を変えたか、フェードの欄を触っている間だけ、切り替わる区間を波形に出す。"""
+        if self._envelope is None:
+            return
+        t = self._waveform.playhead()
+        pending = abs(self._level_spin.value() - round(self._envelope.gain_db_at(t), 1)) >= 0.05
+        if pending or self._fade_spin.hasFocus():
+            end, fade = self._planned_change()
+            self._waveform.set_fade_preview((max(end - fade, 0.0), end))
+        else:
+            self._waveform.set_fade_preview(None)
 
     @pyqtSlot()
     def _apply_level(self) -> None:
@@ -404,10 +433,8 @@ class MainWindow(QMainWindow):
         self._level_spin.interpretText()
         t = self._waveform.playhead()
         gain = self._level_spin.value()
-        fade = self._fade_spin.value()
-        change_at = None
-        if self._quiet_check.isChecked() and fade > 0 and self._file is not None:
-            change_at = quiet_change_time(self._file.times, self._file.rms_db, t, fade)
+        end, fade = self._planned_change()
+        change_at = None if end == t else end
         self._envelope.set_level_from(t, gain, fade, change_at)
         self._waveform.refresh_envelope()
         where = format_ruler(t if change_at is None else change_at, 0.01)
@@ -962,6 +989,8 @@ class MainWindow(QMainWindow):
         if (event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Space
                 and event.modifiers() == Qt.KeyboardModifier.NoModifier):
             return True
+        if obj is getattr(self, '_fade_spin', None) and event.type() in (QEvent.Type.FocusIn, QEvent.Type.FocusOut):
+            QTimer.singleShot(0, self._update_fade_preview)
         return super().eventFilter(obj, event)
 
     def closeEvent(self, event):

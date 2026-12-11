@@ -35,6 +35,10 @@ WAVE = {
     'gain_label': QColor('#b35f00'),
     'gain_zero': rgba('#c26a00', 110),
     'envelope': rgba('#f08c00', 230),
+    'fade': rgba('#f08c00', 38),            # 音量が切り替わっている区間
+    'fade_edge': rgba('#f08c00', 120),
+    'fade_preview': rgba('#f08c00', 80),    # 「この音量にする」で切り替わる区間（押す前）
+    'fade_label': QColor('#9a4f00'),
     'point': '#f5a623',
     'point_drag': '#ffd36b',
     'point_border': '#7a4a00',
