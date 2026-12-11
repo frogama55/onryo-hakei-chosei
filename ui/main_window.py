@@ -56,6 +56,7 @@ HINTS = {
     ),
     MODE_LINE: (
         '• クリック → 点を追加\n'
+        '• 下の目盛りをクリック\n  → 再生位置へ\n'
         '• 点をドラッグ → 音量を調整\n'
         '• 右クリック → 点を削除\n'
         '• オレンジの線 → 音量の増減\n'
@@ -250,7 +251,7 @@ class MainWindow(QMainWindow):
             modes.addWidget(btn)
             btn.clicked.connect(lambda _=False, m=mode: self._set_mode(m))
             self._mode_group.addButton(btn)
-        self._drag_btn.setChecked(True)
+        self._line_btn.setChecked(True)  # 初めてでもわかりやすいライン編集から始める
 
         reset_btn = QPushButton('調整をリセット')
         reset_btn.setToolTip('音量の調整をすべて元に戻します（⌘Z で取り消せます）')
@@ -471,7 +472,7 @@ class MainWindow(QMainWindow):
 
         layout.addWidget(self._build_history_panel(), stretch=1)
 
-        self._hint = QLabel(HINTS[MODE_DRAG])
+        self._hint = QLabel(HINTS[MODE_LINE])
         self._hint.setStyleSheet('color:#6a6a6a; font-size:11px;')
         self._hint.setWordWrap(True)
         title = QLabel('操作方法')

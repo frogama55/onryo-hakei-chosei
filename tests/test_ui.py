@@ -66,6 +66,9 @@ class WindowTest(unittest.TestCase):
         self.win.load_path(self.src)
         self.assertTrue(wait_until(lambda: self.win._worker is None))
         self.wave = self.win._waveform
+        self.initial = (self.wave.mode(), self.win._line_btn.isChecked(), self.win._hint.text())
+        # 以下のテストの多くはドラッグ編集から始める
+        QTest.mouseClick(self.win._drag_btn, LEFT)
 
     def point(self, t, gain):
         return QPoint(int(self.wave._time_to_x(t)), int(self.wave._gain_to_y(gain)))
@@ -186,10 +189,17 @@ class WindowTest(unittest.TestCase):
         pos = self.wave._point_pos(t, 0.0)
         return QPoint(int(pos.x()), int(pos.y()))
 
-    def test_drag_mode_is_ready_after_load(self):
-        self.assertEqual(self.wave.mode(), MODE_DRAG)
-        self.assertTrue(self.win._drag_btn.isChecked())
-        self.assertEqual(self.win._hint.text(), HINTS[MODE_DRAG])
+    def test_ruler_click_seeks_in_both_modes(self):
+        y = self.wave.height() - 5
+        for btn in [self.win._line_btn, self.win._drag_btn]:
+            QTest.mouseClick(btn, LEFT)
+            QTest.mouseClick(self.wave, LEFT, pos=QPoint(int(self.wave._time_to_x(6.0)), y))
+            self.assertAlmostEqual(self.win._player.position_sec, 6.0, delta=0.05)
+            self.win._seek(0.0)
+        self.assertTrue(self.win._envelope.is_flat())  # 点は増えない
+
+    def test_line_mode_is_ready_after_load(self):
+        self.assertEqual(self.initial, (MODE_LINE, True, HINTS[MODE_LINE]))
 
     def test_drag_waveform_up_raises_that_part(self):
         start = self.on_wave(5.0)

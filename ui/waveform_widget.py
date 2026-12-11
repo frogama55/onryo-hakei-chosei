@@ -78,9 +78,10 @@ class WaveformWidget(QWidget):
         self._applied: tuple[np.ndarray, QPainterPath, list[float]] | None = None
 
         # Interaction state
-        self._mode: str = MODE_DRAG
+        self._mode: str = MODE_LINE
         self._dragging_idx: int = -1
         self._hover_idx: int = -1
+        self._on_ruler: bool = False  # マウスが下の時間の目盛りの上にあるか
         # ドラッグ編集の1回の操作
         self._press_pos: QPointF | None = None
         self._press_gain: float = 0.0
@@ -89,7 +90,7 @@ class WaveformWidget(QWidget):
         self._point_added: bool = False  # この操作で点を作ったか（履歴の表示に使う）
 
         self.setMouseTracking(True)
-        self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.setCursor(Qt.CursorShape.CrossCursor)
 
     # ------------------------------------------------------------------
     # Public API
@@ -138,6 +139,7 @@ class WaveformWidget(QWidget):
         self._mode = mode
         self._end_press()
         self._hover_idx = -1
+        self._on_ruler = False
         self.setCursor(Qt.CursorShape.SizeVerCursor if mode == MODE_DRAG
                        else Qt.CursorShape.CrossCursor)
         self._invalidate()  # 波形の描き方がモードで変わる
@@ -519,6 +521,11 @@ class WaveformWidget(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
 
+        if pos.y() >= self.height() - RULER_HEIGHT:
+            # 下の時間の目盛りは、どちらのモードでもクリックで再生位置へ移動する
+            self.seek_requested.emit(self._x_to_time(pos.x()))
+            return
+
         if self._mode == MODE_DRAG:
             # 点はまだ作らない。縦に動かしたら作り、動かさずに離したら再生位置の移動にする
             self._press_pos = pos
@@ -550,6 +557,14 @@ class WaveformWidget(QWidget):
                                       self._y_to_gain(pos.y()))
             self.refresh_envelope()
         else:
+            on_ruler = pos.y() >= self.height() - RULER_HEIGHT
+            if on_ruler != self._on_ruler:
+                self._on_ruler = on_ruler
+                self.setCursor(Qt.CursorShape.PointingHandCursor if on_ruler else
+                               Qt.CursorShape.SizeVerCursor if self._mode == MODE_DRAG else
+                               Qt.CursorShape.CrossCursor)
+            if on_ruler:
+                return
             new_hover = self._find_point_at(pos)
             if new_hover != self._hover_idx:
                 self._hover_idx = new_hover
