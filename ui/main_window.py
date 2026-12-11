@@ -22,7 +22,7 @@ from utils import edit_store
 from utils.exporter import AUDIO_OUTPUTS
 from utils.history import EditHistory
 from ui.waveform_widget import MODE_DRAG, MODE_LINE, WaveformWidget
-from ui.theme import STYLE
+from ui.theme import build_style
 from ui.transport import TransportBar
 from ui.workers import ExportWorker, LoadedFile, LoadWorker
 
@@ -143,7 +143,7 @@ class MainWindow(QMainWindow):
         self._status.addPermanentWidget(self._progress)
         self._status.showMessage('ファイルを開くか、ここへドラッグしてください')
 
-        self.setStyleSheet(STYLE)
+        self.setStyleSheet(build_style())
 
     def _build_menu(self):
         menu = self.menuBar()

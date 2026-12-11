@@ -1,5 +1,9 @@
 """画面の色。明るいグレーを基調に、波形は青、音量の調整はオレンジで示す。"""
-from PyQt6.QtGui import QColor
+import os
+import tempfile
+
+from PyQt6.QtCore import QPointF, Qt
+from PyQt6.QtGui import QColor, QImage, QPainter, QPolygonF
 
 
 def rgba(hex_color: str, alpha: int = 255) -> QColor:
@@ -74,6 +78,20 @@ STYLE = '''
         border-radius:3px; padding:1px 4px;
     }
     QDoubleSpinBox:hover { border-color:#8a8a8a; }
+    QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
+        subcontrol-origin:border; width:16px;
+        background:#e6e6e6; border-left:1px solid #bdbdbd;
+    }
+    QDoubleSpinBox::up-button { subcontrol-position:top right;
+        border-top-right-radius:3px; border-bottom:1px solid #bdbdbd; }
+    QDoubleSpinBox::down-button { subcontrol-position:bottom right;
+        border-bottom-right-radius:3px; }
+    QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
+        background:#d4d4d4; }
+    QDoubleSpinBox::up-button:pressed, QDoubleSpinBox::down-button:pressed {
+        background:#c4c4c4; }
+    QDoubleSpinBox::up-arrow { image:url(@ARROW_UP@); width:8px; height:5px; }
+    QDoubleSpinBox::down-arrow { image:url(@ARROW_DOWN@); width:8px; height:5px; }
 
     #toolbar { background:#e2e2e2; border-bottom:1px solid #c4c4c4; }
     #toolbar QLabel, #toolbar QFrame { background:transparent; }
@@ -115,3 +133,38 @@ STYLE = '''
     QStatusBar { background:#ececec; color:#555; font-size:11px; }
     QLabel { color:#222; }
 '''
+
+
+def _arrow_images() -> dict[str, str]:
+    """入力欄の上下ボタンの三角を画像にして一時フォルダに置く。
+
+    スタイルシートで上下ボタンに色を付けると Qt は三角を描かなくなるため、
+    自分で描く。@2x も作り、Retina の画面でもぼやけないようにする。
+    """
+    folder = os.path.join(tempfile.gettempdir(), 'onryo-hakei-ui')
+    os.makedirs(folder, exist_ok=True)
+    paths = {}
+    for name, up in [('up', True), ('down', False)]:
+        for scale, suffix in [(1, ''), (2, '@2x')]:
+            w, h = 8 * scale, 5 * scale
+            img = QImage(w, h, QImage.Format.Format_ARGB32)
+            img.fill(Qt.GlobalColor.transparent)
+            p = QPainter(img)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor('#555555'))
+            pts = ([QPointF(0, h), QPointF(w, h), QPointF(w / 2, 0)] if up else
+                   [QPointF(0, 0), QPointF(w, 0), QPointF(w / 2, h)])
+            p.drawPolygon(QPolygonF(pts))
+            p.end()
+            path = os.path.join(folder, f'arrow-{name}{suffix}.png')
+            img.save(path)
+        paths[name] = os.path.join(folder, f'arrow-{name}.png')
+    return paths
+
+
+def build_style() -> str:
+    """STYLE に三角の画像の場所を入れて返す。QApplication の作成後に呼ぶ。"""
+    arrows = _arrow_images()
+    return (STYLE.replace('@ARROW_UP@', arrows['up'])
+                 .replace('@ARROW_DOWN@', arrows['down']))

@@ -505,7 +505,7 @@ class WaveformWidget(QWidget):
             if new_hover != self._hover_idx:
                 self._hover_idx = new_hover
                 if self._mode == MODE_LINE:
-                    self.setCursor(Qt.CursorShape.SizeAllCursor if new_hover >= 0
+                    self.setCursor(Qt.CursorShape.OpenHandCursor if new_hover >= 0
                                    else Qt.CursorShape.CrossCursor)
                 self.update()
 
