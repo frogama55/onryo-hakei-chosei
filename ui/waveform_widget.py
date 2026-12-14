@@ -3,7 +3,7 @@ from PyQt6.QtWidgets import QWidget, QSizePolicy
 from PyQt6.QtCore import Qt, QEvent, QPointF, pyqtSignal, QRectF
 from PyQt6.QtGui import (
     QPainter, QPen, QBrush, QColor,
-    QPainterPath, QFont, QPixmap,
+    QPainterPath, QFont, QImage, QPixmap, QPolygonF,
 )
 
 from audio.envelope import Envelope, GAIN_MIN_DB, GAIN_MAX_DB
@@ -209,7 +209,7 @@ class WaveformWidget(QWidget):
         self._applied = None
         self.update()
 
-    def _adjusted(self) -> tuple[np.ndarray, QPainterPath, list[float]]:
+    def _adjusted(self) -> tuple[np.ndarray, QPolygonF, list[float]]:
         """調整後の音量（画面の列ごとの y）、その線、音割れする列を求める。"""
         if self._applied is None:
             W = self.width()
@@ -372,26 +372,54 @@ class WaveformWidget(QWidget):
         p.fillRect(QRectF(0, y_lower, W, H - y_lower), WAVE['zone_lower'])
 
     @staticmethod
-    def _polyline(ys) -> QPainterPath:
-        path = QPainterPath()
-        path.moveTo(0.0, float(ys[0]))
-        for x, y in enumerate(ys):
-            path.lineTo(float(x), float(y))
-        return path
+    def _polyline(ys) -> QPolygonF:
+        """画面の列ごとの y を折れ線にする。
+
+        描くときは _draw_wave_line を使う。
+        """
+        return QPolygonF([QPointF(float(x), float(y)) for x, y in enumerate(ys)])
 
     @staticmethod
-    def _fill_waveform(p: QPainter, outline: QPainterPath, W: int, H: int):
-        fill = QPainterPath(outline)
-        fill.lineTo(float(W), float(H))
-        fill.lineTo(0.0, float(H))
-        fill.closeSubpath()
+    def _draw_wave_line(p: QPainter, line: QPolygonF, color, dashed: bool = False) -> None:
+        """ギザギザの多い線を速く描く。
 
-        p.fillPath(fill, QBrush(WAVE['fill']))  # 塗りは単色にして、すっきり見せる
-
-        pen = QPen(QColor(WAVE['outline']))
+        Qt は 1 画素より太い線を、ギザギザが多いと 1 回数百 ms かけて描く（Retina で顕著）。
+        1 画素の線（cosmetic）なら数 ms なので、Retina では半画素ずらして 2 本重ね、
+        太さ 1 の見た目にする（2026-12-14 に測定、NOTES.md）。
+        """
+        pen = QPen(QColor(color))
         pen.setWidthF(1.0)
+        pen.setCosmetic(True)
+        if dashed:
+            pen.setStyle(Qt.PenStyle.DashLine)
         p.setPen(pen)
-        p.drawPath(outline)
+        p.drawPolyline(line)
+        if p.device().devicePixelRatioF() >= 1.5:
+            p.translate(0.0, 0.5)
+            p.drawPolyline(line)
+            p.translate(0.0, -0.5)
+
+    @staticmethod
+    def _fill_waveform(p: QPainter, outline: QPolygonF, W: int, H: int):
+        """波形の塗りと縁の線。
+
+        塗りは numpy で画像にして貼る。ギザギザの多い多角形を QPainter で塗ると、
+        1 回 100ms 以上かかる（2026-12-14 に測定、NOTES.md）。
+        """
+        ratio = p.device().devicePixelRatioF()
+        w, h = max(int(W * ratio), 1), max(int(H * ratio), 1)
+        ys = np.array([pt.y() for pt in outline], dtype=np.float32)
+        col_y = np.interp(np.arange(w) / ratio, np.arange(len(ys)), ys) * ratio
+        mask = np.arange(h, dtype=np.float32)[:, None] >= col_y[None, :]
+        c = WAVE['fill']
+        a = c.alpha()
+        argb = (a << 24) | ((c.red() * a // 255) << 16) | ((c.green() * a // 255) << 8) | (c.blue() * a // 255)
+        pixels = np.where(mask, np.uint32(argb), np.uint32(0))
+        img = QImage(pixels.data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(ratio)
+        p.drawImage(QRectF(0, 0, W, H), img)  # pixels は描き終わるまで生かしておく
+
+        WaveformWidget._draw_wave_line(p, outline, WAVE['outline'])
 
     def _draw_waveform(self, p: QPainter, W: int, H: int):
         _, rms, _ = self._columns(W)
@@ -400,11 +428,7 @@ class WaveformWidget(QWidget):
     def _draw_original_outline(self, p: QPainter, W: int):
         """ドラッグ編集で、調整前の波形を薄い線で残す。"""
         _, rms, _ = self._columns(W)
-        pen = QPen(WAVE['original'])
-        pen.setWidthF(1.0)
-        pen.setStyle(Qt.PenStyle.DashLine)
-        p.setPen(pen)
-        p.drawPath(self._polyline(self._db_to_y(rms)))
+        self._draw_wave_line(p, self._polyline(self._db_to_y(rms)), WAVE['original'], dashed=True)
 
     def _draw_adjusted_waveform(self, p: QPainter, W: int, H: int):
         _, outline, clipped = self._adjusted()
@@ -413,10 +437,7 @@ class WaveformWidget(QWidget):
 
     def _draw_applied(self, p: QPainter, W: int, H: int):
         _, path, clipped = self._adjusted()
-        pen = QPen(QColor(WAVE['applied']))
-        pen.setWidthF(1.2)
-        p.setPen(pen)
-        p.drawPath(path)
+        self._draw_wave_line(p, path, WAVE['applied'])
         self._draw_clipping(p, clipped)
 
     @staticmethod
