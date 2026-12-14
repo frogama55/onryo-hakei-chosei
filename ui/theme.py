@@ -15,7 +15,8 @@ def rgba(hex_color: str, alpha: int = 255) -> QColor:
 # 波形の表示（ui/waveform_widget.py）
 WAVE = {
     'background': '#ffffff',
-    'grid': '#ececec',
+    'grid': rgba('#000000', 40),         # 目盛りのある線。波形の上に重ねるので半透明
+    'grid_minor': rgba('#000000', 16),   # その間の細かい線
     'grid_label': '#7a7a7a',
     'label_bg': rgba('#ffffff', 200),
     'time_label': '#555555',
@@ -27,8 +28,8 @@ WAVE = {
     'zone_lower': rgba('#4a74d9', 0),
     'fill': rgba('#4a6fd6', 210),
     'outline': '#2f4fb8',
-    'original': rgba('#7f8aa3', 160),
-    'applied': '#2e9d52',
+    'original': rgba('#3d4452', 210),        # 調整前の波形の縁（点線）
+    'original_fill': rgba('#a3aab8', 110),   # 調整前の波形（下げた分が灰色で見える）
     'clip': '#e0322a',
     'upper': '#d9534f',
     'lower': '#d98a1c',

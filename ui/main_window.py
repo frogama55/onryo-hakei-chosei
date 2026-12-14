@@ -8,7 +8,7 @@ import numpy as np
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
     QPushButton, QButtonGroup, QLabel, QDoubleSpinBox, QCheckBox,
-    QFileDialog, QFrame, QMessageBox,
+    QFileDialog, QFrame, QMenu, QMessageBox, QWidgetAction,
     QStatusBar, QProgressBar, QScrollBar, QListWidget, QListWidgetItem,
 )
 from PyQt6.QtCore import Qt, QEvent, QTimer, pyqtSlot
@@ -51,7 +51,7 @@ HINTS = {
         '• 点をドラッグ → 再調整\n'
         '• クリック → 再生位置へ\n'
         '• 右クリック → 点を削除\n'
-        '• 点線 → 調整前の波形\n'
+        '• 灰色と点線 → 調整前の波形\n'
         + _COMMON_HINTS
     ),
     MODE_LINE: (
@@ -60,7 +60,8 @@ HINTS = {
         '• 点をドラッグ → 音量を調整\n'
         '• 右クリック → 点を削除\n'
         '• オレンジの線 → 音量の増減\n'
-        '• 緑の線 → 調整後の音量\n'
+        '• 青 → 調整後の波形\n'
+        '• 灰色と点線 → 調整前の波形\n'
         + _COMMON_HINTS
     ),
 }
@@ -188,7 +189,7 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self._redo_act)
 
         edit_menu.addSeparator()
-        reset_act = QAction('音量の調整をリセット', self)
+        reset_act = QAction('編集内容をすべて消去', self)
         reset_act.triggered.connect(self._reset_envelope)
         edit_menu.addAction(reset_act)
 
@@ -253,18 +254,12 @@ class MainWindow(QMainWindow):
             self._mode_group.addButton(btn)
         self._line_btn.setChecked(True)  # 初めてでもわかりやすいライン編集から始める
 
-        reset_btn = QPushButton('調整をリセット')
-        reset_btn.setToolTip('音量の調整をすべて元に戻します（⌘Z で取り消せます）')
-        reset_btn.clicked.connect(self._reset_envelope)
 
         sep2 = QFrame()
         sep2.setFrameShape(QFrame.Shape.VLine)
         sep2.setStyleSheet('color:#c4c4c4;')
 
         threshold_tip = '波形の背景の色分けに使う目安です。音は変わりません'
-        threshold_label = QLabel('目安')
-        threshold_label.setObjectName('groupLabel')
-        threshold_label.setToolTip(threshold_tip)
         threshold_label_up = QLabel('上限')
         self._upper_spin = QDoubleSpinBox()
         self._upper_spin.setRange(-64.0, 0.0)
@@ -296,7 +291,9 @@ class MainWindow(QMainWindow):
             zoom_btns.append(btn)
         self._zoom_out_btn, self._zoom_in_btn, self._show_all_btn = zoom_btns
 
-        for b in [open_btn, export_btn, self._drag_btn, self._line_btn, reset_btn, *zoom_btns]:
+        more_btn = self._build_more_button(threshold_label_up, threshold_label_lo)
+
+        for b in [open_btn, export_btn, self._drag_btn, self._line_btn, more_btn, *zoom_btns]:
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # スペースキーを再生に使うため
 
         mode_label = QLabel('編集')
@@ -316,20 +313,50 @@ class MainWindow(QMainWindow):
         layout.addWidget(sep)
         layout.addWidget(mode_label)
         layout.addLayout(modes)
-        layout.addWidget(reset_btn)
         layout.addWidget(sep2)
         layout.addWidget(view_label)
         for b in zoom_btns:
             layout.addWidget(b)
-        layout.addWidget(sep3)
-        for w in [threshold_label, threshold_label_up, self._upper_spin,
-                  threshold_label_lo, self._lower_spin]:
-            layout.addWidget(w)
         layout.addStretch()
+        layout.addWidget(more_btn)
+        layout.addWidget(sep3)
         layout.addWidget(open_btn)
         layout.addWidget(export_btn)
         self._toolbar = bar
         return bar
+
+    def _build_more_button(self, label_up: QLabel, label_lo: QLabel) -> QPushButton:
+        """ふだんは使わない操作をまとめた「その他」のプルダウン。"""
+        btn = QPushButton('その他')
+        btn.setToolTip('編集内容の消去、目安の線の設定など')
+        menu = QMenu(btn)
+
+        self._clear_act = QAction('編集内容をすべて消去', self)
+        self._clear_act.setToolTip('音量の調整をすべて消して元の音量に戻します（⌘Z で取り消せます）')
+        self._clear_act.triggered.connect(self._reset_envelope)
+        menu.addAction(self._clear_act)
+        menu.addSeparator()
+
+        # 目安の線（背景の色分け）の設定。プルダウンの中で直接数字を変えられる
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(12, 4, 12, 4)
+        row.setSpacing(6)
+        title = QLabel('目安の線')
+        title.setToolTip(self._upper_spin.toolTip())
+        for w in [title, label_up, self._upper_spin, label_lo, self._lower_spin]:
+            row.addWidget(w)
+        threshold_act = QWidgetAction(menu)
+        threshold_act.setDefaultWidget(box)
+        menu.addAction(threshold_act)
+        menu.addSeparator()
+
+        how_act = QAction('保存のしくみ', self)
+        how_act.triggered.connect(self._show_save_help)
+        menu.addAction(how_act)
+        btn.setMenu(menu)
+        self._more_menu = menu
+        return btn
 
     def _build_level_bar(self) -> QWidget:
         """再生位置から先の音量を数値で変える欄。"""
@@ -853,7 +880,8 @@ class MainWindow(QMainWindow):
         if self._envelope:
             self._envelope.reset()
             self._waveform.refresh_envelope()
-            self._on_envelope_committed('調整をリセット')
+            self._on_envelope_committed('編集内容をすべて消去')
+            self._status.showMessage('編集内容をすべて消去しました。⌘Z で元に戻せます')
 
     @pyqtSlot()
     def _on_threshold_changed(self):

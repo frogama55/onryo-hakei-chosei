@@ -189,6 +189,20 @@ class WindowTest(unittest.TestCase):
         pos = self.wave._point_pos(t, 0.0)
         return QPoint(int(pos.x()), int(pos.y()))
 
+    def test_clear_all_from_more_menu(self):
+        self.win._envelope.set_level_from(4.0, -6.0, 0.2)
+        self.win._on_envelope_committed('test')
+        self.win._clear_act.trigger()
+        self.assertTrue(self.win._envelope.is_flat())
+        QTest.keySequence(self.win, 'Ctrl+Z')
+        self.assertFalse(self.win._envelope.is_flat())
+
+    def test_threshold_spins_live_in_more_menu(self):
+        menu_widgets = [a.defaultWidget() for a in self.win._more_menu.actions()
+                        if hasattr(a, 'defaultWidget') and a.defaultWidget() is not None]
+        self.assertTrue(any(w.isAncestorOf(self.win._upper_spin) for w in menu_widgets))
+        self.assertFalse(self.win._toolbar.isAncestorOf(self.win._upper_spin))
+
     def test_ruler_click_seeks_in_both_modes(self):
         y = self.wave.height() - 5
         for btn in [self.win._line_btn, self.win._drag_btn]:
@@ -534,7 +548,7 @@ class WindowTest(unittest.TestCase):
         self.win._reset_envelope()
         labels = [t.split(' ')[0].split('（')[0] for t in self.history_texts()]
         self.assertEqual(labels, ['ファイルを開く', '音量を変更', '点を動かす', '点を削除', '点を追加',
-                                  '調整をリセット'])
+                                  '編集内容をすべて消去'])
 
     def test_click_history_item_rewinds_and_keeps_later_items(self):
         self.raise_at(3.0, 6.0)

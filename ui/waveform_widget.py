@@ -75,6 +75,7 @@ class WaveformWidget(QWidget):
 
         # 再生中は毎秒20回描き直すので、重い部分は作り置く
         self._background: QPixmap | None = None
+        self._wave_layer: QPixmap | None = None  # 調整後の波形とグリッド。音量を変えたら作り直す
         self._applied: tuple[np.ndarray, QPainterPath, list[float]] | None = None
 
         # Interaction state
@@ -234,18 +235,19 @@ class WaveformWidget(QWidget):
 
     def paintEvent(self, event):
         W, H = self.width(), self.height()
-        if self._background is None or self._background.size() != self.size() * self.devicePixelRatio():
+        size = self.size() * self.devicePixelRatio()
+        if self._background is None or self._background.size() != size:
             self._background = self._build_background(W, H)
+            self._wave_layer = None
 
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._background)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self._rms_db is not None and self._envelope is not None and self._view_end > self._view_start:
-            if self._mode == MODE_DRAG:
-                self._draw_adjusted_waveform(painter, W, H)
-            else:
-                if not self._envelope.is_flat():
-                    self._draw_applied(painter, W, H)
+            if self._applied is None or self._wave_layer is None or self._wave_layer.size() != size:
+                self._wave_layer = self._build_wave_layer(W, H)
+            painter.drawPixmap(0, 0, self._wave_layer)
+            if self._mode == MODE_LINE:
                 self._draw_gain_scale(painter, W, H)
                 self._draw_envelope_line(painter)
             self._draw_fades(painter, H)
@@ -290,7 +292,6 @@ class WaveformWidget(QWidget):
         p = QPainter(pixmap)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._draw_background(p, W, H)
-        self._draw_grid(p, W, H)
         self._draw_threshold_zones(p, W, H)
         if self._rms_db is None:
             p.setPen(QColor(WAVE['empty_text']))
@@ -298,11 +299,30 @@ class WaveformWidget(QWidget):
             p.drawText(QRectF(0, 0, W, H), Qt.AlignmentFlag.AlignCenter,
                        'ファイルを開くか、ここへドラッグしてください\n\n元のファイルは変更しません')
         if self._rms_db is not None and self._view_end > self._view_start:
-            if self._mode == MODE_DRAG:
-                self._draw_original_outline(p, W)
-            else:
-                self._draw_waveform(p, W, H)
-            self._draw_time_axis(p, W, H)
+            self._draw_original_fill(p, W, H)
+        else:
+            self._draw_grid(p, W, H)
+        p.end()
+        return pixmap
+
+    def _build_wave_layer(self, W: int, H: int) -> QPixmap:
+        """調整後の波形（青）、調整前の縁（点線）、グリッド、音割れの印。
+
+        再生中は描き直さず、音量や表示範囲が変わったときだけ作り直す。
+        """
+        ratio = self.devicePixelRatio()
+        pixmap = QPixmap(int(W * ratio), int(H * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pixmap)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        _, outline, clipped = self._adjusted()
+        self._fill_waveform(p, outline, W, H)
+        if not self._envelope.is_flat():
+            _, rms, _ = self._columns(W)
+            self._draw_wave_line(p, self._polyline(self._db_to_y(rms)), WAVE['original'], dashed=True)
+        self._draw_grid(p, W, H)
+        self._draw_clipping(p, clipped)
         p.end()
         return pixmap
 
@@ -310,11 +330,45 @@ class WaveformWidget(QWidget):
         p.fillRect(0, 0, W, H, QColor(WAVE['background']))
 
     def _draw_grid(self, p: QPainter, W: int, H: int):
-        p.setFont(QFont('Helvetica', 9))
-        for db in [-6, -12, -18, -24, -32, -40, -48, -56]:
-            y = int(self._db_to_y(db))
-            p.setPen(QPen(QColor(WAVE['grid'])))
+        """縦（時間）と横（音量）のグリッド。目盛りの線の間に細かい線も引く。
+
+        波形の上に半透明で重ねるので、青い部分の中でも見える。
+        """
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        bottom = H - RULER_HEIGHT
+        minor = QPen(WAVE['grid_minor'])
+        minor.setCosmetic(True)
+        major = QPen(WAVE['grid'])
+        major.setCosmetic(True)
+        for db in range(-3, int(DB_MIN), -3):
+            p.setPen(major if db % 6 == 0 else minor)
+            y = round(self._db_to_y(db))
             p.drawLine(0, y, W, y)
+        if self._view_end > self._view_start:
+            step, sub = self._time_steps()
+            for t, is_major in self._time_ticks(step, sub):
+                p.setPen(major if is_major else minor)
+                x = round(self._time_to_x(t))
+                p.drawLine(x, 0, x, bottom)
+        p.restore()
+
+    def _time_steps(self) -> tuple[float, float | None]:
+        """目盛りの間隔と、その間の細かい線の間隔。"""
+        span = self._view_end - self._view_start
+        step = next((s for s in TIME_STEPS if s >= span / 8), TIME_STEPS[-1])
+        subs = [s for s in TIME_STEPS
+                if s <= step / 3 + 1e-9 and abs(step / s - round(step / s)) < 1e-6]
+        return step, (max(subs) if subs else None)
+
+    def _time_ticks(self, step: float, sub: float | None):
+        """表示範囲の中の (時刻, 目盛りの線か)。"""
+        unit = sub or step
+        k = int(np.ceil(self._view_start / unit - 1e-9))
+        while k * unit <= self._view_end + 1e-9:
+            t = k * unit
+            yield t, abs(t / step - round(t / step)) < 1e-6
+            k += 1
 
     @staticmethod
     def _label(p: QPainter, rect: QRectF, text: str, color, align=Qt.AlignmentFlag.AlignLeft):
@@ -326,21 +380,10 @@ class WaveformWidget(QWidget):
 
     def _draw_db_labels(self, p: QPainter, W: int):
         p.setFont(QFont('Helvetica', 9))
-        for db in [-6, -12, -18, -24, -32, -40, -48, -56]:
+        for db in range(-6, int(DB_MIN), -6):
             y = int(self._db_to_y(db))
             self._label(p, QRectF(W - 44, y - 13, 40, 12), f'{db}', WAVE['grid_label'],
                         Qt.AlignmentFlag.AlignRight)
-
-    def _draw_time_axis(self, p: QPainter, W: int, H: int):
-        span = self._view_end - self._view_start
-        step = next((s for s in TIME_STEPS if s >= span / 8), TIME_STEPS[-1])
-        p.setFont(QFont('Helvetica', 9))
-        t = np.ceil(self._view_start / step) * step
-        while t <= self._view_end:
-            x = self._time_to_x(t)
-            p.setPen(QPen(QColor(WAVE['grid'])))
-            p.drawLine(QPointF(x, 0), QPointF(x, H))
-            t += step
 
     def _draw_ruler(self, p: QPainter, W: int, H: int):
         """下端の時間の目盛り。波形の上に重ねて描き、目盛りが波形に埋もれないようにする。"""
@@ -348,17 +391,16 @@ class WaveformWidget(QWidget):
         p.fillRect(QRectF(0, top, W, RULER_HEIGHT), QColor(WAVE['ruler']))
         p.setPen(QColor(WAVE['ruler_line']))
         p.drawLine(QPointF(0, top), QPointF(W, top))
-        span = self._view_end - self._view_start
-        step = next((s for s in TIME_STEPS if s >= span / 8), TIME_STEPS[-1])
+        step, sub = self._time_steps()
         p.setFont(QFont('Helvetica', 9))
-        t = np.ceil(self._view_start / step) * step
-        while t <= self._view_end:
+        for t, is_major in self._time_ticks(step, sub):
             x = self._time_to_x(t)
             p.setPen(QColor(WAVE['ruler_line']))
-            p.drawLine(QPointF(x, top), QPointF(x, top + 5))
-            p.setPen(QColor(WAVE['time_label']))
-            p.drawText(QRectF(x + 3, top + 2, 80, 13), Qt.AlignmentFlag.AlignLeft, format_ruler(t, step))
-            t += step
+            p.drawLine(QPointF(x, top), QPointF(x, top + (5 if is_major else 3)))
+            if is_major:
+                p.setPen(QColor(WAVE['time_label']))
+                p.drawText(QRectF(x + 3, top + 2, 80, 13), Qt.AlignmentFlag.AlignLeft,
+                           format_ruler(t, step))
 
     def _draw_threshold_zones(self, p: QPainter, W: int, H: int):
         y_upper = self._db_to_y(self._upper_threshold)
@@ -400,8 +442,9 @@ class WaveformWidget(QWidget):
             p.translate(0.0, -0.5)
 
     @staticmethod
-    def _fill_waveform(p: QPainter, outline: QPolygonF, W: int, H: int):
-        """波形の塗りと縁の線。
+    def _fill_waveform(p: QPainter, outline: QPolygonF, W: int, H: int,
+                       fill=None, edge=WAVE['outline']):
+        """波形の塗りと縁の線（edge が None なら縁は描かない）。
 
         塗りは numpy で画像にして貼る。ギザギザの多い多角形を QPainter で塗ると、
         1 回 100ms 以上かかる（2026-12-14 に測定、NOTES.md）。
@@ -411,7 +454,7 @@ class WaveformWidget(QWidget):
         ys = np.array([pt.y() for pt in outline], dtype=np.float32)
         col_y = np.interp(np.arange(w) / ratio, np.arange(len(ys)), ys) * ratio
         mask = np.arange(h, dtype=np.float32)[:, None] >= col_y[None, :]
-        c = WAVE['fill']
+        c = QColor(fill if fill is not None else WAVE['fill'])
         a = c.alpha()
         argb = (a << 24) | ((c.red() * a // 255) << 16) | ((c.green() * a // 255) << 8) | (c.blue() * a // 255)
         pixels = np.where(mask, np.uint32(argb), np.uint32(0))
@@ -419,26 +462,14 @@ class WaveformWidget(QWidget):
         img.setDevicePixelRatio(ratio)
         p.drawImage(QRectF(0, 0, W, H), img)  # pixels は描き終わるまで生かしておく
 
-        WaveformWidget._draw_wave_line(p, outline, WAVE['outline'])
+        if edge is not None:
+            WaveformWidget._draw_wave_line(p, outline, edge)
 
-    def _draw_waveform(self, p: QPainter, W: int, H: int):
+    def _draw_original_fill(self, p: QPainter, W: int, H: int):
+        """調整前の波形を灰色で塗る。上に調整後の青を重ねるので、下げた分だけ灰色が見える。"""
         _, rms, _ = self._columns(W)
-        self._fill_waveform(p, self._polyline(self._db_to_y(rms)), W, H)
-
-    def _draw_original_outline(self, p: QPainter, W: int):
-        """ドラッグ編集で、調整前の波形を薄い線で残す。"""
-        _, rms, _ = self._columns(W)
-        self._draw_wave_line(p, self._polyline(self._db_to_y(rms)), WAVE['original'], dashed=True)
-
-    def _draw_adjusted_waveform(self, p: QPainter, W: int, H: int):
-        _, outline, clipped = self._adjusted()
-        self._fill_waveform(p, outline, W, H)
-        self._draw_clipping(p, clipped)
-
-    def _draw_applied(self, p: QPainter, W: int, H: int):
-        _, path, clipped = self._adjusted()
-        self._draw_wave_line(p, path, WAVE['applied'])
-        self._draw_clipping(p, clipped)
+        self._fill_waveform(p, self._polyline(self._db_to_y(rms)), W, H,
+                            fill=WAVE['original_fill'], edge=None)
 
     @staticmethod
     def _draw_clipping(p: QPainter, clipped: list[float]):
