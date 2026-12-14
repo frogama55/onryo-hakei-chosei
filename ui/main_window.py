@@ -328,6 +328,7 @@ class MainWindow(QMainWindow):
     def _build_more_button(self, label_up: QLabel, label_lo: QLabel) -> QPushButton:
         """ふだんは使わない操作をまとめた「その他」のプルダウン。"""
         btn = QPushButton('その他')
+        btn.setObjectName('moreBtn')
         btn.setToolTip('編集内容の消去、目安の線の設定など')
         menu = QMenu(btn)
 

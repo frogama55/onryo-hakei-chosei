@@ -3,7 +3,7 @@ import os
 import tempfile
 
 from PyQt6.QtCore import QPointF, Qt
-from PyQt6.QtGui import QColor, QImage, QPainter, QPolygonF
+from PyQt6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 
 
 def rgba(hex_color: str, alpha: int = 255) -> QColor:
@@ -15,8 +15,8 @@ def rgba(hex_color: str, alpha: int = 255) -> QColor:
 # 波形の表示（ui/waveform_widget.py）
 WAVE = {
     'background': '#ffffff',
-    'grid': rgba('#000000', 40),         # 目盛りのある線。波形の上に重ねるので半透明
-    'grid_minor': rgba('#000000', 16),   # その間の細かい線
+    'grid': rgba('#000000', 70),         # 目盛りのある線。波形の上に重ねるので半透明
+    'grid_minor': rgba('#000000', 34),   # その間の細かい線
     'grid_label': '#7a7a7a',
     'label_bg': rgba('#ffffff', 200),
     'time_label': '#555555',
@@ -54,18 +54,32 @@ STYLE = '''
     QMenu { background:#fafafa; color:#222; border:1px solid #bdbdbd; }
     QMenu::item:selected { background:#4a6fd6; color:white; }
 
+    /* ボタンは濃いめの枠で囲み、下の縁を少し濃くして押せる物に見せる */
     QPushButton {
-        background:#f7f7f7; color:#222; border:1px solid #bdbdbd;
-        border-radius:3px; padding:3px 10px; font-size:12px;
+        background:qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffffff, stop:1 #f1f1f1);
+        color:#222; border:1px solid #8e8e8e; border-bottom-color:#6f6f6f;
+        border-radius:4px; padding:3px 10px; font-size:12px;
     }
-    QPushButton:hover { background:#ffffff; border-color:#8a8a8a; }
-    QPushButton:pressed { background:#dcdcdc; }
-    QPushButton:disabled { color:#a8a8a8; border-color:#d4d4d4; background:#f0f0f0; }
-    QPushButton:checked { background:#d7e3ff; border-color:#5b80e0; color:#1b3f8f; }
+    QPushButton:hover { background:#ffffff; border-color:#5f5f5f; }
+    QPushButton:pressed { background:#d9d9d9; border-color:#5f5f5f; }
+    QPushButton:disabled { color:#a8a8a8; border-color:#c8c8c8; background:#f0f0f0; }
+    QPushButton:checked {
+        background:#d7e3ff; border-color:#3a5cc0; color:#1b3f8f; font-weight:bold;
+    }
+    QPushButton::menu-indicator {
+        image:url(@MENU_ARROW@); width:10px; height:6px;
+        subcontrol-origin:padding; subcontrol-position:center right; right:8px;
+    }
+    QPushButton#moreBtn { padding-right:26px; }
+    #toolbar QPushButton, #levelBar QPushButton { min-height:20px; }
     QPushButton#segLeft { border-top-right-radius:0; border-bottom-right-radius:0; }
     QPushButton#segRight { border-top-left-radius:0; border-bottom-left-radius:0; border-left:none; }
-    QPushButton#primaryBtn { background:#4a6fd6; border-color:#3a5cc0; color:white; }
+    QPushButton#primaryBtn {
+        background:#4a6fd6; border-color:#2f4fb8; border-bottom-color:#243f99; color:white;
+    }
     QPushButton#primaryBtn:hover { background:#5b80e0; }
+    QPushButton#primaryBtn:pressed { background:#3a5cc0; }
+    QPushButton#primaryBtn:disabled { background:#a9b8e6; border-color:#8c9ed6; color:#eef1fa; }
 
     /* 再生のボタン: 四角く大きめに並べる */
     QPushButton#transportBtn {
@@ -73,22 +87,32 @@ STYLE = '''
         padding:0; font-size:15px; background:#f7f7f7;
     }
     QPushButton#transportBtn:hover { background:#ffffff; }
+    QPushButton#transportBtn:pressed, QPushButton#playBtn:pressed { background:#d9d9d9; }
     QPushButton#playBtn {
         min-width:40px; max-width:40px; min-height:30px; max-height:30px;
         padding:0; font-size:15px; color:#1e7a3c;
     }
 
+    QCheckBox { spacing:6px; }
+    QCheckBox::indicator {
+        width:14px; height:14px; border:1px solid #8e8e8e; border-radius:3px; background:white;
+    }
+    QCheckBox::indicator:hover { border-color:#5f5f5f; }
+    QCheckBox::indicator:checked {
+        background:#4a6fd6; border-color:#2f4fb8; image:url(@CHECK@);
+    }
+
     QDoubleSpinBox {
-        background:white; color:#222; border:1px solid #bdbdbd;
+        background:white; color:#222; border:1px solid #8e8e8e;
         border-radius:3px; padding:1px 4px;
     }
-    QDoubleSpinBox:hover { border-color:#8a8a8a; }
+    QDoubleSpinBox:hover { border-color:#5f5f5f; }
     QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {
         subcontrol-origin:border; width:16px;
-        background:#e6e6e6; border-left:1px solid #bdbdbd;
+        background:#e6e6e6; border-left:1px solid #8e8e8e;
     }
     QDoubleSpinBox::up-button { subcontrol-position:top right;
-        border-top-right-radius:3px; border-bottom:1px solid #bdbdbd; }
+        border-top-right-radius:3px; border-bottom:1px solid #8e8e8e; }
     QDoubleSpinBox::down-button { subcontrol-position:bottom right;
         border-bottom-right-radius:3px; }
     QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {
@@ -160,7 +184,7 @@ def _arrow_images() -> dict[str, str]:
             p = QPainter(img)
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor('#555555'))
+            p.setBrush(QColor('#444444'))
             pts = ([QPointF(0, h), QPointF(w, h), QPointF(w / 2, 0)] if up else
                    [QPointF(0, 0), QPointF(w, 0), QPointF(w / 2, h)])
             p.drawPolygon(QPolygonF(pts))
@@ -168,6 +192,36 @@ def _arrow_images() -> dict[str, str]:
             path = os.path.join(folder, f'arrow-{name}{suffix}.png')
             img.save(path)
         paths[name] = os.path.join(folder, f'arrow-{name}.png')
+
+    # 「その他」の下向きの三角（大きめ、濃いめ）と、チェックボックスの印（白）
+    for scale, suffix in [(1, ''), (2, '@2x')]:
+        w, h = 10 * scale, 6 * scale
+        img = QImage(w, h, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor('#333333'))
+        p.drawPolygon(QPolygonF([QPointF(0, 0), QPointF(w, 0), QPointF(w / 2, h)]))
+        p.end()
+        img.save(os.path.join(folder, f'menu-arrow{suffix}.png'))
+
+        n = 12 * scale
+        img = QImage(n, n, QImage.Format.Format_ARGB32)
+        img.fill(Qt.GlobalColor.transparent)
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor('#ffffff'))
+        pen.setWidthF(2.0 * scale)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawPolyline(QPolygonF([QPointF(2.5 * scale, 6.5 * scale), QPointF(5 * scale, 9 * scale),
+                                  QPointF(9.5 * scale, 3 * scale)]))
+        p.end()
+        img.save(os.path.join(folder, f'check{suffix}.png'))
+    paths['menu'] = os.path.join(folder, 'menu-arrow.png')
+    paths['check'] = os.path.join(folder, 'check.png')
     return paths
 
 
@@ -175,4 +229,6 @@ def build_style() -> str:
     """STYLE に三角の画像の場所を入れて返す。QApplication の作成後に呼ぶ。"""
     arrows = _arrow_images()
     return (STYLE.replace('@ARROW_UP@', arrows['up'])
-                 .replace('@ARROW_DOWN@', arrows['down']))
+                 .replace('@ARROW_DOWN@', arrows['down'])
+                 .replace('@MENU_ARROW@', arrows['menu'])
+                 .replace('@CHECK@', arrows['check']))
