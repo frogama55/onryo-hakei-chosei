@@ -14,6 +14,7 @@ DB_MAX = 0.0
 CTRL_POINT_RADIUS = 7
 RULER_HEIGHT = 18
 HIT_RADIUS = 10
+FADE_MAX_SEC = 3.0   # フェードの長さの上限。これより長い斜めの区間は帯で示さない（ゆるやかな変化として扱う）
 MIN_VIEW_SEC = 0.25  # 波形の解析は 50ms ごとなので、これ以上拡大しても細かくならない
 GAIN_SNAP_DB = 0.5
 GAIN_TICKS = [24, 12, 6, 0, -6, -12, -24, -40, -60]
@@ -258,12 +259,17 @@ class WaveformWidget(QWidget):
         self._draw_playhead(painter, W, H)
 
     def _draw_fades(self, p: QPainter, H: int) -> None:
-        """音量が切り替わっている区間（フェード）を薄いオレンジの帯で示す。"""
+        """音量が切り替わっている区間（フェード）を薄いオレンジの帯で示す。
+
+        FADE_MAX_SEC より長い斜めの区間（点を離して打ったときのゆるやかな変化）には付けない。
+        付けると画面のほとんどが帯で覆われ、全体が黄ばんで見える。
+        """
         bottom = H - RULER_HEIGHT
         p.setFont(QFont('Helvetica', 9))
         pts = self._envelope.get_points()
         for (t0, g0), (t1, g1) in zip(pts, pts[1:]):
-            if abs(g1 - g0) < 0.05 or t1 < self._view_start or t0 > self._view_end:
+            if (abs(g1 - g0) < 0.05 or t1 - t0 > FADE_MAX_SEC + 1e-6
+                    or t1 < self._view_start or t0 > self._view_end):
                 continue
             x0, x1 = self._time_to_x(t0), self._time_to_x(t1)
             if x1 - x0 < 1.0:

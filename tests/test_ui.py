@@ -363,6 +363,15 @@ class WindowTest(unittest.TestCase):
         QTest.keySequence(self.win, 'Ctrl+Z')
         self.assertTrue(env.is_flat())
 
+    def test_long_slopes_get_no_fade_band(self):
+        self.win._envelope.add_point(5.0, -8.0)  # 0〜5 秒、5〜10 秒のゆるやかな変化
+        self.wave.refresh_envelope()
+        painted = []
+        with mock.patch.object(type(self.wave), '_label',
+                               side_effect=lambda p, r, text, *a, **k: painted.append(text)):
+            self.wave.grab()
+        self.assertFalse(any('フェード' in t for t in painted))
+
     def test_fade_preview_shows_until_applied(self):
         self.win._quiet_check.setChecked(False)
         self.win._seek(4.0)

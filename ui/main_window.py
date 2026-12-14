@@ -22,7 +22,7 @@ from audio.player import Player, PlayerError
 from utils import edit_store
 from utils.exporter import AUDIO_OUTPUTS
 from utils.history import EditHistory
-from ui.waveform_widget import MODE_DRAG, MODE_LINE, WaveformWidget, format_ruler
+from ui.waveform_widget import FADE_MAX_SEC, MODE_DRAG, MODE_LINE, WaveformWidget, format_ruler
 from ui.theme import build_style
 from ui.transport import TransportBar
 from ui.workers import ExportWorker, LoadedFile, LoadWorker
@@ -394,7 +394,7 @@ class MainWindow(QMainWindow):
         fade_label = QLabel('フェード')
         fade_label.setToolTip('音量を急に変えず、少しずつ切り替えること。その長さを秒で指定します')
         self._fade_spin = QDoubleSpinBox()
-        self._fade_spin.setRange(0.0, 3.0)
+        self._fade_spin.setRange(0.0, FADE_MAX_SEC)
         self._fade_spin.setDecimals(2)
         self._fade_spin.setSingleStep(0.05)
         self._fade_spin.setValue(0.2)
