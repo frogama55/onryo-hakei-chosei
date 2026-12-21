@@ -37,4 +37,6 @@ codesign --force --deep -s - "$APP"
 ./scripts/audit_release.sh "$APP"
 
 ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/onryo-hakei-chosei-$VERSION-macos-arm64.zip"
+# ダウンロードページは版の入らない名前（releases/latest/download/...）でつなぐので、同じ中身で作っておく
+cp "dist/onryo-hakei-chosei-$VERSION-macos-arm64.zip" "dist/onryo-hakei-chosei-macos-arm64.zip"
 ls -la dist

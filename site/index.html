@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音量波形調整 — 波形を見ながら音量を整える Mac 用フリーソフト</title>
+<meta name="description" content="音声・動画の音量を、波形を見ながら簡単に調整できる macOS 用のフリーソフト（GPLv3）。">
+<style>
+  :root {
+    --bg: #ececec; --panel: #ffffff; --line: #c9c9c9; --text: #222; --muted: #5f5f5f;
+    --blue: #4a6fd6; --blue-dark: #2f4fb8; --orange: #c26a00;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); line-height: 1.75;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  }
+  a { color: var(--blue-dark); }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+  header { background: #e2e2e2; border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 52px; }
+  header .name { font-weight: 700; font-size: 17px; }
+  header nav a { margin-left: 18px; font-size: 14px; text-decoration: none; color: var(--muted); }
+  header nav a:hover { color: var(--text); }
+
+  .hero { padding: 48px 0 32px; text-align: center; }
+  .hero h1 { font-size: 34px; margin: 0 0 8px; letter-spacing: .02em; }
+  .hero p.lead { font-size: 18px; margin: 0 auto 28px; max-width: 720px; color: #333; word-break: keep-all; overflow-wrap: anywhere; }
+  .download {
+    display: inline-block; background: var(--blue); color: #fff; text-decoration: none;
+    font-size: 18px; font-weight: 700; padding: 14px 34px; border-radius: 8px;
+    border: 1px solid var(--blue-dark); border-bottom-color: #243f99;
+  }
+  .download:hover { background: #5b80e0; }
+  .download small { display: block; font-size: 12px; font-weight: 400; opacity: .9; }
+  .meta { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  .shot { margin: 32px auto 0; max-width: 960px; }
+  .shot img {
+    width: 100%; height: auto; display: block; border-radius: 8px;
+    border: 1px solid var(--line); box-shadow: 0 6px 24px rgba(0,0,0,.12);
+  }
+  .shot figcaption { font-size: 13px; color: var(--muted); text-align: center; margin-top: 8px; }
+
+  section { padding: 28px 0; }
+  section h2 { font-size: 22px; margin: 0 0 16px; padding-bottom: 6px; border-bottom: 2px solid var(--line); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0; font-size: 14px; color: #333; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 22px; }
+  ol.steps { margin: 0; padding-left: 1.4em; }
+  ol.steps li { margin: 6px 0; }
+  .note {
+    margin-top: 14px; padding: 12px 16px; background: #fff7ea; border: 1px solid #f0c98a;
+    border-radius: 6px; font-size: 14px;
+  }
+  .note strong { color: var(--orange); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--panel); }
+  th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: #f4f4f4; white-space: nowrap; }
+  code { font-family: Menlo, Monaco, monospace; font-size: 13px; background: #f1f1f1; padding: 1px 4px; border-radius: 3px; }
+  .license p { margin: 6px 0; font-size: 14px; }
+  footer { border-top: 1px solid var(--line); padding: 20px 0 32px; font-size: 13px; color: var(--muted); text-align: center; }
+  @media (max-width: 600px) {
+    header nav { display: none; }
+    .hero h1 { font-size: 28px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <span class="name">音量波形調整</span>
+    <nav>
+      <a href="#features">特徴</a>
+      <a href="#install">インストール</a>
+      <a href="#license">ライセンス</a>
+      <a href="https://github.com/frogama55/onryo-hakei-chosei">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero wrap">
+    <h1>音量波形調整</h1>
+    <p class="lead">音声や動画の音量を、波形を見ながら簡単に整える<wbr>Mac 用のフリーソフトです。<br>
+      小さすぎる所は上げ、大きすぎる所は下げる。<wbr>結果はその場で波形に表れます。</p>
+    <a class="download" href="https://github.com/frogama55/onryo-hakei-chosei/releases/latest/download/onryo-hakei-chosei-macos-arm64.zip">
+      ダウンロード（無料）
+      <small>バージョン 1.3.0・zip 約 25MB</small>
+    </a>
+    <div class="meta">macOS 15.5 以降・Apple シリコンの Mac（M1 以降）・日本語</div>
+
+    <figure class="shot">
+      <img src="images/screenshot.png" width="2400" height="1400"
+           alt="音量波形調整の画面。青い波形の上にオレンジの音量の線があり、声の小さい区間だけ音量を上げている">
+      <figcaption>声の小さい区間だけを +10 dB にしたところ（画面の音声は合成したものです）</figcaption>
+    </figure>
+  </div>
+
+  <section id="features" class="wrap">
+    <h2>特徴</h2>
+    <div class="cards">
+      <div class="card"><h3>見ながら調整</h3>
+        <p>音量の線に点を打って動かすか、再生位置から先の音量を数字で指定します。調整後の波形は青、元の波形は灰色で示します。</p></div>
+      <div class="card"><h3>自然な切り替え</h3>
+        <p>音量は少しずつ切り替わります（フェード）。話の切れ目など、静かな所で切り替えることもできます。</p></div>
+      <div class="card"><h3>音割れが見える</h3>
+        <p>音割れする位置に赤い印が出ます。書き出す前にも確認が出ます。</p></div>
+      <div class="card"><h3>動画もそのまま</h3>
+        <p>映像は再圧縮せず、音声だけを差し替えます。</p></div>
+      <div class="card"><h3>元のファイルは変更しない</h3>
+        <p>調整した結果は、新しいファイルとして書き出します。編集の途中経過は自動で保存されます。</p></div>
+      <div class="card"><h3>ネットに接続しない</h3>
+        <p>ファイルはすべてお使いの Mac の中で処理します。</p></div>
+    </div>
+  </section>
+
+  <section id="formats" class="wrap">
+    <h2>対応する形式</h2>
+    <table>
+      <tr><th></th><th>開ける形式</th><th>書き出せる形式</th></tr>
+      <tr><th>音声</th><td>WAV、AIFF、FLAC、M4A、AAC、MP3、OGG、Opus</td><td>WAV、FLAC、M4A、MP3</td></tr>
+      <tr><th>動画</th><td>MP4、MOV、M4V、MKV、WebM、AVI</td><td>元のファイルと同じ形式（映像はそのまま）</td></tr>
+    </table>
+  </section>
+
+  <section id="install" class="wrap">
+    <h2>インストール</h2>
+    <div class="box">
+      <ol class="steps">
+        <li>上の「ダウンロード」を押し、ダウンロードした zip を開きます</li>
+        <li>出てきた <code>音量波形調整.app</code> を「アプリケーション」フォルダへ移します</li>
+        <li>アプリをダブルクリックします</li>
+      </ol>
+      <div class="note">
+        <strong>初回は警告が出て開けません。</strong>
+        このアプリには Apple の署名がないためです。警告を閉じてから「システム設定」→「プライバシーとセキュリティ」を開き、
+        下の方にある「このまま開く」を押してください。2 回目からは普通に開けます。
+      </div>
+      <p style="margin:14px 0 0;font-size:14px">使い方は
+        <a href="https://github.com/frogama55/onryo-hakei-chosei#readme">README</a> にまとめています。
+        過去のバージョンと変更点は <a href="https://github.com/frogama55/onryo-hakei-chosei/releases">リリースの一覧</a> にあります。</p>
+    </div>
+  </section>
+
+  <section id="license" class="wrap license">
+    <h2>ライセンス</h2>
+    <div class="box">
+      <p>音量波形調整は <a href="https://github.com/frogama55/onryo-hakei-chosei/blob/main/LICENSE">GNU General Public License v3.0</a>
+        のもとで配布しているフリーソフトウェアです。誰でも無料で使え、ライセンスの条件のもとで再配布や改変ができます。</p>
+      <p><strong>無保証です。</strong>大事なファイルは、元のファイルを残したまま作業してください。
+        個人開発のため、不具合の修正や問い合わせへの対応は保証できません。</p>
+      <p>This software uses libraries from the <a href="https://ffmpeg.org/">FFmpeg</a> project under the LGPLv2.1.</p>
+      <p>配布版には FFmpeg、LAME、Qt、PyQt6、libsndfile など第三者のソフトウェアが含まれます。
+        FFmpeg と LAME は LGPL の範囲でビルドし、動的リンクで同梱しています。
+        これらのソースコードは、アプリと同じ <a href="https://github.com/frogama55/onryo-hakei-chosei/releases/latest">リリースのページ</a>
+        に添付しています。一覧は <a href="https://github.com/frogama55/onryo-hakei-chosei/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>、
+        ライセンスの全文はアプリのメニュー「音量波形調整について」→「ライセンスを表示」にあります。</p>
+      <p>音量波形調整そのもののソースコードは <a href="https://github.com/frogama55/onryo-hakei-chosei">GitHub</a> で公開しています。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Copyright (C) 2026 かねごん ・ <a href="https://github.com/frogama55/onryo-hakei-chosei">GitHub</a>
+</footer>
+
+</body>
+</html>

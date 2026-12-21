@@ -30,7 +30,7 @@ M4A と MP3 で書き出すと再圧縮されます。音質を保つなら WAV 
 
 ## インストール
 
-1. [Releases](https://github.com/frogama55/onryo-hakei-chosei/releases) から最新の zip をダウンロードして開きます
+1. [ダウンロードページ](https://frogama55.github.io/onryo-hakei-chosei/)（または [Releases](https://github.com/frogama55/onryo-hakei-chosei/releases)）から最新の zip をダウンロードして開きます
 2. `音量波形調整.app` を「アプリケーション」フォルダへ移します
 3. アプリをダブルクリックします
 
